@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 
 import { Button, Modal } from '../../../shared/components';
 import { useI18n } from '../../../shared/i18n';
@@ -38,6 +38,7 @@ export function EditResearchGroupModal({
   onSubmit,
 }: EditResearchGroupModalProps) {
   const { t } = useI18n();
+  const formId = useId();
   const [form, setForm] = useState(emptyForm);
   const [touched, setTouched] = useState(false);
 
@@ -69,6 +70,7 @@ export function EditResearchGroupModal({
 
   return (
     <form
+      id={formId}
       onSubmit={(event) => {
           event.preventDefault();
           setTouched(true);
@@ -92,6 +94,7 @@ export function EditResearchGroupModal({
               {t('common.cancel')}
             </Button>
             <Button
+              form={formId}
               disabled={isLoadingStudents}
               loading={isSubmitting}
               loadingText={t('common.saving')}

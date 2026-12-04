@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 
 import { Button, Modal } from '../../../shared/components';
 import { useI18n } from '../../../shared/i18n';
@@ -30,6 +30,7 @@ export function CreateGroupModal({
   onSubmit,
 }: CreateGroupModalProps) {
   const { t } = useI18n();
+  const formId = useId();
   const [form, setForm] = useState(initialForm);
   const [touched, setTouched] = useState(false);
 
@@ -50,6 +51,7 @@ export function CreateGroupModal({
 
   return (
     <form
+      id={formId}
       onSubmit={(event) => {
           event.preventDefault();
           setTouched(true);
@@ -73,7 +75,7 @@ export function CreateGroupModal({
             <Button onClick={onClose} variant="outline">
               {t('common.cancel')}
             </Button>
-            <Button loading={isSubmitting} loadingText={t('common.creating')} type="submit">
+            <Button form={formId} loading={isSubmitting} loadingText={t('common.creating')} type="submit">
               {t('research.group.createTitle')}
             </Button>
           </>

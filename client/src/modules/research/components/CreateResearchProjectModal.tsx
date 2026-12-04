@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 
 import { Button, Modal } from '../../../shared/components';
 import { useI18n } from '../../../shared/i18n';
@@ -56,6 +56,7 @@ export function CreateResearchProjectModal({
   onSubmit,
 }: CreateResearchProjectModalProps) {
   const { t } = useI18n();
+  const formId = useId();
   const [form, setForm] = useState(initialForm);
   const [touched, setTouched] = useState(false);
 
@@ -81,6 +82,7 @@ export function CreateResearchProjectModal({
 
   return (
     <form
+      id={formId}
       onSubmit={(event) => {
           event.preventDefault();
           setTouched(true);
@@ -111,6 +113,7 @@ export function CreateResearchProjectModal({
               {t('common.cancel')}
             </Button>
             <Button
+              form={formId}
               loading={isSubmitting}
               loadingText={isEditing ? t('common.saving') : t('common.creating')}
               type="submit"

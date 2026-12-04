@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 
 import { Button, Modal } from '../../../shared/components';
 import { useI18n } from '../../../shared/i18n';
@@ -68,6 +68,7 @@ export function CreateLogModal({
   onSubmit,
 }: CreateLogModalProps) {
   const { t } = useI18n();
+  const formId = useId();
   const [form, setForm] = useState(initialForm);
   const [touched, setTouched] = useState(false);
   const { data: milestones = [], isLoading: isLoadingMilestones } = useMilestonesByProject(isOpen ? projectId : null);
@@ -115,6 +116,7 @@ export function CreateLogModal({
 
   return (
     <form
+      id={formId}
       onSubmit={(event) => {
         event.preventDefault();
         setTouched(true);
@@ -143,7 +145,7 @@ export function CreateLogModal({
             <Button onClick={onClose} type="button" variant="outline">
               {t('common.cancel')}
             </Button>
-            <Button loading={isSubmitting} loadingText={t('common.saving')} type="submit">
+            <Button form={formId} loading={isSubmitting} loadingText={t('common.saving')} type="submit">
               {t('common.save')}
             </Button>
           </>
