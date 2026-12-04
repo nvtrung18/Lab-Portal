@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 
 import { Button, Modal } from '../../../shared/components';
 import { useI18n } from '../../../shared/i18n';
@@ -28,6 +28,7 @@ export function CreateTopicModal({
   onSubmit,
 }: CreateTopicModalProps) {
   const { t } = useI18n();
+  const formId = useId();
   const [form, setForm] = useState(initialForm);
   const [touched, setTouched] = useState(false);
 
@@ -48,6 +49,7 @@ export function CreateTopicModal({
 
   return (
     <form
+      id={formId}
       onSubmit={(event) => {
           event.preventDefault();
           setTouched(true);
@@ -70,7 +72,7 @@ export function CreateTopicModal({
             <Button onClick={onClose} variant="outline">
               {t('common.cancel')}
             </Button>
-            <Button loading={isSubmitting} loadingText={t('common.creating')} type="submit">
+            <Button form={formId} loading={isSubmitting} loadingText={t('common.creating')} type="submit">
               {t('research.topic.createTitle')}
             </Button>
           </>

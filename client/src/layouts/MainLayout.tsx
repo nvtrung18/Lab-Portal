@@ -263,17 +263,14 @@ export function MainLayout() {
                   <span className="block text-xs text-slate-500 dark:text-slate-400">{roleLabel}</span>
                 </span>
               </div>
-              <Button className="hidden h-11 px-4 sm:inline-flex" onClick={handleLogout} variant="outline">
-                {t('common.logout')}
-              </Button>
               <Button
                 aria-label={t('common.logout')}
-                className="flex h-11 w-11 items-center justify-center p-0 sm:hidden"
+                className="h-11 w-11 p-0 sm:w-auto sm:px-4"
                 onClick={handleLogout}
                 variant="outline"
               >
                 <LogOut aria-hidden="true" className="h-4 w-4" />
-                <span className="sr-only">{t('common.logout')}</span>
+                <span className="hidden sm:inline">{t('common.logout')}</span>
               </Button>
             </div>
           </div>

@@ -38,7 +38,7 @@ export function HeroEditor({ content, page, onChange, onPreview }: {
         <p className="mt-2 max-w-2xl text-sm text-slate-500">{page.hero == null
           ? l('Đang dùng nội dung và ảnh mặc định hiện tại. Chỉnh sửa chỉ được đưa vào bản nháp sau khi Áp dụng.', 'Using the current default text and image. Edits enter the working draft only after Apply.')
           : l('Hero đã có cấu hình riêng trong bản nháp. Website công khai chỉ thay đổi sau khi Xuất bản.', 'This draft has a custom Hero. The public website changes only after Publish.')}</p></div>
-      <Button variant="outline" onClick={() => { setError(''); setEditing(resolveHomeHero(page.hero, LAB_BRAND, content.copy, content.pages)); }}><Pencil size={16} />{l('Chỉnh sửa Hero / Banner giới thiệu', 'Edit homepage Hero / banner')}</Button>
+      <Button className="max-w-full !h-auto !whitespace-normal text-left" variant="outline" onClick={() => { setError(''); setEditing(resolveHomeHero(page.hero, LAB_BRAND, content.copy, content.pages)); }}><Pencil size={16} />{l('Chỉnh sửa Hero / Banner giới thiệu', 'Edit homepage Hero / banner')}</Button>
     </div>
     {editing && <Modal title={l('Chỉnh sửa Hero / Banner giới thiệu', 'Edit homepage Hero / banner')} size="full" closeDisabled={uploading} onClose={() => { if (!uploading) setEditing(null); }}>
       <form onSubmit={event => { event.preventDefault(); if (validate() && editing) { onChange(withHomeHero(content, page.id, editing)); setEditing(null); } }}>

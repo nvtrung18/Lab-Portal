@@ -1,4 +1,4 @@
-import { type FormEvent, useMemo, useState } from 'react';
+import { type FormEvent, useId, useMemo, useState } from 'react';
 
 import { Button, Modal } from '../../../shared/components';
 import { useI18n } from '../../../shared/i18n';
@@ -90,6 +90,7 @@ function Time24HourSelect({
 
 export function CreateSlotModal({ labId, isOpen, onClose }: CreateSlotModalProps) {
   const { locale, t } = useI18n();
+  const formId = useId();
   const [form, setForm] = useState<FormState>(initialForm);
   const [error, setError] = useState('');
   const createSlot = useCreateSlot();
@@ -162,7 +163,7 @@ export function CreateSlotModal({ labId, isOpen, onClose }: CreateSlotModalProps
   };
 
   return (
-    <form onSubmit={handleSubmit}>
+    <form id={formId} onSubmit={handleSubmit}>
       <Modal
         backdropBlur
         centered
@@ -171,7 +172,7 @@ export function CreateSlotModal({ labId, isOpen, onClose }: CreateSlotModalProps
             <Button disabled={isSubmitting} onClick={handleClose} variant="outline">
               {t('common.cancel')}
             </Button>
-            <Button loading={isSubmitting} loadingText={t('booking.creatingSlot')} type="submit">
+            <Button form={formId} loading={isSubmitting} loadingText={t('booking.creatingSlot')} type="submit">
               {t('booking.createSlot')}
             </Button>
           </>
