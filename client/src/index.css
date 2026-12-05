@@ -1191,6 +1191,16 @@ html.dark .app-shell .app-state[role='alert'] {
   }
 }
 
+/* Line sweeping the QR frame of the camera dialog. */
+@keyframes camera-scan {
+  0%, 100% { top: 6%; }
+  50% { top: 94%; }
+}
+
+.camera-scan-line {
+  animation: camera-scan 2.2s ease-in-out infinite;
+}
+
 /* Shared viewport and interaction rules for every portal role and portalized dialog. */
 .app-shell.app-modal-layer {
   min-height: 0;

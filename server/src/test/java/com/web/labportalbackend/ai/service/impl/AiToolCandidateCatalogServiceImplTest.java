@@ -3,6 +3,8 @@ package com.web.labportalbackend.ai.service.impl;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -50,14 +52,31 @@ class AiToolCandidateCatalogServiceImplTest {
     }
 
     @Test
-    void adminReceivesOnlyCurrentGlobalAdminCandidates() {
+    void adminReceivesTheGlobalAdminCandidatesAndNoResearchOrBookingCandidates() {
         when(actorProvider.requireCurrentActor()).thenReturn(new AiCurrentActor(1L, AiAssistantSystemRole.ADMIN));
+        when(laboratoryRepository.findAiCandidateLabsForFacilityStaff(any())).thenReturn(List.of());
 
         var candidates = catalog.candidates();
 
         assertEquals(List.of(AiToolId.ADMIN_SYSTEM_SUMMARY, AiToolId.ADMIN_AUDIT_SUMMARY,
                 AiToolId.ADMIN_CONFIG_DRAFT), candidates.stream().map(candidate -> candidate.toolId()).toList());
-        verifyNoInteractions(laboratoryRepository, bookingRepository, projectRepository, groupRepository, taskRepository);
+        verifyNoInteractions(bookingRepository, projectRepository, groupRepository, taskRepository);
+    }
+
+    @Test
+    void facilityManagerReceivesLabSessionCandidatesForTheSingleLabWithoutALegacyManagerLink() {
+        when(actorProvider.requireCurrentActor()).thenReturn(new AiCurrentActor(5L,
+                AiAssistantSystemRole.FACILITY_MANAGER, java.util.Set.of(AiAssistantSystemRole.FACILITY_MANAGER)));
+        when(laboratoryRepository.findAiCandidateLabsForFacilityStaff(any())).thenReturn(List.of(
+                new AiLabContext.Laboratory(10L, "ALELA Network", LabStatus.AVAILABLE, 20)));
+
+        var candidates = catalog.candidates();
+
+        assertEquals(List.of(AiToolId.LAB_AVAILABLE_SLOTS_READ, AiToolId.LAB_MANAGED_SUMMARY,
+                AiToolId.LAB_SHIFT_CREATE_DRAFT, AiToolId.LAB_POLICY_READ),
+                candidates.stream().map(candidate -> candidate.toolId()).toList());
+        verify(laboratoryRepository, never()).findAiCandidateLabsForManager(any(), any());
+        verifyNoInteractions(bookingRepository, projectRepository, groupRepository, taskRepository);
     }
 
     @Test

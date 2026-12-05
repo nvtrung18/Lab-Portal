@@ -49,63 +49,6 @@ export async function getLabById(labId: number): Promise<LabResponse> {
   return response.data.data;
 }
 
-export async function getLabMembers(labId: number): Promise<LabMemberResponse[]> {
-  const response = await apiClient.get<Response<LabMemberResponse[]>>(
-    `/api/labs/${labId}/members`,
-  );
-  return response.data.data;
-}
-
-export async function removeLabMember(
-  labId: number,
-  userId: number,
-): Promise<LabMemberResponse> {
-  const response = await apiClient.patch<Response<LabMemberResponse>>(
-    `/api/labs/${labId}/members/${userId}/remove`,
-  );
-  return response.data.data;
-}
-
-export async function updateLabMemberRole(
-  labId: number,
-  userId: number,
-  role: LabMemberRole,
-): Promise<LabMemberResponse> {
-  const response = await apiClient.patch<Response<LabMemberResponse>>(
-    `/api/labs/${labId}/members/${userId}/role`,
-    { role },
-  );
-  return response.data.data;
-}
-
-export async function applyForLab(
-  labId: number,
-  payload: { cvUrl?: string; cvFile?: File | null },
-): Promise<ApplicationResponse> {
-  const formData = new FormData();
-  const cvUrl = payload.cvUrl?.trim();
-
-  if (cvUrl) {
-    formData.append('cvUrl', cvUrl);
-  }
-
-  if (payload.cvFile) {
-    formData.append('cvFile', payload.cvFile);
-  }
-
-  const response = await apiClient.post<Response<ApplicationResponse>>(
-    `/api/labs/${labId}/apply`,
-    formData,
-    {
-      headers: {
-        'Content-Type': 'multipart/form-data',
-      },
-    },
-  );
-
-  return response.data.data;
-}
-
 export interface LabStudentAttendance {
   studentId: number;
   studentName: string;

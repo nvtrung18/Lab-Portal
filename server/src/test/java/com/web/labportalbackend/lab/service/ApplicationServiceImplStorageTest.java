@@ -74,11 +74,18 @@ class ApplicationServiceImplStorageTest {
     void cvUsesConfiguredDirectoryAndKeepsExistingPublicUrlContract() throws Exception {
         ApplicationRepository applicationRepository = mock(ApplicationRepository.class);
         UserRepository userRepository = mock(UserRepository.class);
-        LaboratoryRepository laboratoryRepository = mock(LaboratoryRepository.class);
-        MembershipRepository membershipRepository = mock(MembershipRepository.class);
+        com.web.labportalbackend.research.repository.ProjectRepository projectRepository =
+                mock(com.web.labportalbackend.research.repository.ProjectRepository.class);
         AuditLogService auditLogService = mock(AuditLogService.class, Answers.RETURNS_DEFAULTS);
+        com.web.labportalbackend.research.security.ProjectAccessService projectAccessService =
+                new com.web.labportalbackend.research.security.ProjectAccessService(
+                        mock(com.web.labportalbackend.research.repository.ProjectMemberRepository.class),
+                        mock(com.web.labportalbackend.research.repository.GroupMemberRepository.class),
+                        new com.web.labportalbackend.auth.security.SystemAccessService());
         ApplicationServiceImpl service = new ApplicationServiceImpl(
-                applicationRepository, userRepository, laboratoryRepository, membershipRepository, auditLogService
+                applicationRepository, userRepository, projectRepository, projectAccessService,
+                mock(com.web.labportalbackend.research.service.ProjectMembershipService.class), auditLogService,
+                mock(com.web.labportalbackend.research.service.ProjectNotificationService.class)
         );
         ReflectionTestUtils.setField(service, "cvStoragePath", CV_STORAGE_PATH.toString());
 
@@ -86,20 +93,19 @@ class ApplicationServiceImplStorageTest {
         user.setId(7L);
         user.setFullName("Researcher");
         user.setEmail("researcher@example.invalid");
-        Laboratory laboratory = new Laboratory();
-        laboratory.setId(11L);
-        laboratory.setLabName("Lab");
-        laboratory.setStatus(LabStatus.AVAILABLE);
+        com.web.labportalbackend.research.entity.ProjectEntity project =
+                com.web.labportalbackend.research.entity.ProjectEntity.builder().title("Project")
+                        .approvalStatus(com.web.labportalbackend.research.enums.ProjectApprovalStatus.APPROVED).build();
+        project.setId(11L);
         Application saved = new Application();
         saved.setId(19L);
         saved.setUser(user);
-        saved.setLaboratory(laboratory);
+        saved.setProject(project);
         saved.setStatus(ApplicationStatus.PENDING);
 
         when(userRepository.findById(7L)).thenReturn(Optional.of(user));
-        when(laboratoryRepository.findById(11L)).thenReturn(Optional.of(laboratory));
-        when(membershipRepository.existsByUserIdAndLaboratoryIdAndActiveTrueAndDeletedFalse(7L, 11L)).thenReturn(false);
-        when(applicationRepository.existsByUserIdAndLaboratoryIdAndStatusAndDeletedFalse(7L, 11L, ApplicationStatus.PENDING)).thenReturn(false);
+        when(projectRepository.findByIdAndDeletedFalseAndActiveTrue(11L)).thenReturn(Optional.of(project));
+        when(applicationRepository.existsByUserIdAndProjectIdAndStatusAndDeletedFalse(7L, 11L, ApplicationStatus.PENDING)).thenReturn(false);
         when(applicationRepository.save(any(Application.class))).thenAnswer(invocation -> {
             Application persisted = invocation.getArgument(0);
             persisted.setId(saved.getId());

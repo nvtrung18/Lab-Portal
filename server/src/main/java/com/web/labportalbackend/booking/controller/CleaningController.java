@@ -33,7 +33,7 @@ public class CleaningController {
     }
 
     @PostMapping("/cleaning/assign")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','FACILITY_MANAGER','PROJECT_APPROVER')")
     @Operation(summary = "Assign staff to a cleaning task")
     public ResponseEntity<Response<CleaningResponse>> assignStaff(
             @Valid @RequestBody AssignCleaningRequest request
@@ -45,7 +45,7 @@ public class CleaningController {
     }
 
     @GetMapping("/labs/{labId}/cleaning-tasks")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','FACILITY_MANAGER','PROJECT_APPROVER')")
     @Operation(summary = "Get lab cleaning tasks")
     public ResponseEntity<Response<List<CleaningResponse>>> getLabCleaningTasks(@PathVariable Long labId) {
         return ResponseEntity.ok(
@@ -54,7 +54,7 @@ public class CleaningController {
     }
 
     @GetMapping("/slots/{slotId}/eligible-cleaners")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','FACILITY_MANAGER','PROJECT_APPROVER')")
     @Operation(summary = "Get eligible cleaners for slot")
     public ResponseEntity<Response<List<EligibleCleanerResponse>>> getEligibleCleaners(@PathVariable Long slotId) {
         return ResponseEntity.ok(
@@ -63,7 +63,7 @@ public class CleaningController {
     }
 
     @PostMapping("/cleaning-tasks")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','FACILITY_MANAGER','PROJECT_APPROVER')")
     @Operation(summary = "Assign cleaning tasks")
     public ResponseEntity<Response<List<CleaningResponse>>> assignCleaningTasks(
             @Valid @RequestBody AssignCleaningRequest request
@@ -93,7 +93,7 @@ public class CleaningController {
     }
 
     @PatchMapping("/cleaning-tasks/{id}/cancel")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','FACILITY_MANAGER','PROJECT_APPROVER')")
     @Operation(summary = "Cancel cleaning task")
     public ResponseEntity<Response<CleaningResponse>> cancelCleaningTask(@PathVariable Long id) {
         return ResponseEntity.ok(

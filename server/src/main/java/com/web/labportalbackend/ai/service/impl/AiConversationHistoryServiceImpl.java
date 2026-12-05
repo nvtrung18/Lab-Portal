@@ -209,7 +209,7 @@ public class AiConversationHistoryServiceImpl implements AiConversationHistorySe
         AiAssistantKey assistantKey = response.assistantKey() == null
                 ? switch (actor.role()) {
                     case ADMIN -> AiAssistantKey.ADMIN_ASSISTANT;
-                    case LAB_MANAGER, STUDENT -> AiAssistantKey.LAB_ASSISTANT;
+                    case LAB_MANAGER, FACILITY_MANAGER, STUDENT -> AiAssistantKey.LAB_ASSISTANT;
                 }
                 : AiAssistantKey.valueOf(response.assistantKey());
         String normalizedTitle = userInput.strip().replaceAll("\\s+", " ");
@@ -255,7 +255,7 @@ public class AiConversationHistoryServiceImpl implements AiConversationHistorySe
                 executed ? "EXECUTED" : action == null ? "UNAVAILABLE" : "CANCELLED",
                 executed ? action.getTargetId() : null);
         return new AiUnifiedChatResponse(response.conversationId(), AiUnifiedChatResponseType.ACTION_RESULT,
-                response.assistantKey(), executed ? "Đã tạo ca Lab #" + action.getTargetId() + "."
+                response.assistantKey(), executed ? "Đã tạo ca phòng thí nghiệm #" + action.getTargetId() + "."
                         : action == null ? "Không tìm thấy bản xem trước trong phạm vi tài khoản hiện tại."
                         : "Bản xem trước đã được hủy hoặc thay thế bởi yêu cầu mới.", response.promptTokens(), response.completionTokens(),
                 response.citations(), null, result);

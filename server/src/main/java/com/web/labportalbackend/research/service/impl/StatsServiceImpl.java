@@ -3,8 +3,7 @@ package com.web.labportalbackend.research.service.impl;
 import com.web.labportalbackend.auth.entity.User;
 import com.web.labportalbackend.auth.repository.UserRepository;
 import com.web.labportalbackend.common.exception.ResourceNotFoundException;
-import com.web.labportalbackend.lab.entity.Laboratory;
-import com.web.labportalbackend.lab.repository.LaboratoryRepository;
+import com.web.labportalbackend.research.security.ProjectAccessService;
 import com.web.labportalbackend.research.dto.ResearchAttendanceDTO;
 import com.web.labportalbackend.research.dto.StudentAttendanceDTO;
 import com.web.labportalbackend.research.dto.response.ProjectStatsOverviewResponse;
@@ -44,7 +43,7 @@ public class StatsServiceImpl implements StatsService {
 
     private final ProjectRepository projectRepository;
     private final GroupMemberRepository groupMemberRepository;
-    private final LaboratoryRepository laboratoryRepository;
+    private final ProjectAccessService projectAccessService;
     private final UserRepository userRepository;
     private final BookingStatsPort bookingStatsPort;
 
@@ -115,17 +114,12 @@ public class StatsServiceImpl implements StatsService {
 
     private AccessScope resolveAccessScope(User currentUser, ProjectEntity project) {
         Long projectId = project.getId();
-        if (currentUser.hasRole("LAB_MANAGER")) {
-            Laboratory managedLab = laboratoryRepository.findFirstByManagerIdAndDeletedFalse(currentUser.getId())
-                    .orElseThrow(() -> new AccessDeniedException("LAB_MANAGER is not assigned to a laboratory"));
-            if (!managedLab.getId().equals(project.getLab().getId())) {
-                throw new AccessDeniedException("User cannot access stats for this project");
-            }
+        if (projectAccessService.canManage(currentUser, project)) {
             return new AccessScope(StatsScope.LAB, null, null, "PROJECT", "Tổng quan đề tài");
         }
 
         if (!currentUser.hasRole("STUDENT")) {
-            throw new AccessDeniedException("Only lab managers and project members can view project stats");
+            throw new AccessDeniedException("Only the project lead, secretary and project members can view project stats");
         }
 
         GroupRole role = groupMemberRepository.findActiveRoleByProjectIdAndUserId(projectId, currentUser.getId())

@@ -15,6 +15,7 @@ import com.web.labportalbackend.common.enums.UserStatus;
 import com.web.labportalbackend.common.exception.ResourceNotFoundException;
 import com.web.labportalbackend.lab.entity.Laboratory;
 import com.web.labportalbackend.lab.repository.LaboratoryRepository;
+import com.web.labportalbackend.research.security.ProjectAccessService;
 import com.web.labportalbackend.research.dto.request.CreateTaskProposalRequest;
 import com.web.labportalbackend.research.dto.request.RejectTaskProposalRequest;
 import com.web.labportalbackend.research.dto.response.TaskProposalResponse;
@@ -76,6 +77,7 @@ public class TaskProposalServiceImpl implements TaskProposalService {
     private final ProjectRepository projectRepository;
     private final GroupRepository groupRepository;
     private final LaboratoryRepository laboratoryRepository;
+    private final ProjectAccessService projectAccessService;
     private final GroupMemberRepository groupMemberRepository;
     private final MilestoneRepository milestoneRepository;
     private final TaskRepository taskRepository;
@@ -122,7 +124,7 @@ public class TaskProposalServiceImpl implements TaskProposalService {
 
         validateMilestone(payload, project, group);
         validateParent(payload, project, group);
-        List<Long> recipientUserIds = submissionRecipientUserIds(group, laboratory);
+        List<Long> recipientUserIds = submissionRecipientUserIds(group, project);
 
         TaskProposalEntity proposal = TaskProposalEntity.builder()
                 .proposedById(actor.getId())
@@ -284,7 +286,7 @@ public class TaskProposalServiceImpl implements TaskProposalService {
         User actor = userRepository.findByIdForStatusAuthorization(actorId)
                 .filter(this::isUsableActor)
                 .orElseThrow(() -> new AccessDeniedException("Authenticated user is inactive, deleted, or unavailable"));
-        if (!actor.hasRole("STUDENT") && !actor.hasRole("LAB_MANAGER")) {
+        if (!actor.hasRole("STUDENT") && !actor.hasRole("PROJECT_LEAD") && !actor.hasRole("PROJECT_APPROVER")) {
             throw new AccessDeniedException("Actor is not permitted to list task proposals");
         }
 
@@ -310,7 +312,7 @@ public class TaskProposalServiceImpl implements TaskProposalService {
         Pageable pageable = PageRequest.of(page, size);
         Page<TaskProposalEntity> proposals = taskProposalRepository.findVisibleForActor(
                 actorId, projectId, groupId, status,
-                actor.hasRole("STUDENT"), actor.hasRole("LAB_MANAGER"), pageable);
+                actor.hasRole("STUDENT"), true, pageable);
         List<TaskProposalListItemResponse> content = proposals.getContent().stream()
                 .map(proposal -> toListItem(proposal, actor, ledGroupIds))
                 .toList();
@@ -331,10 +333,7 @@ public class TaskProposalServiceImpl implements TaskProposalService {
         validateReviewProjectGroupScope(project, group);
         ReviewContext context = new ReviewContext(proposal, actor, project, group);
         ProposalPayload payload = deserializeAndValidatePayload(context);
-        boolean managerScope = actor.hasRole("LAB_MANAGER")
-                && project.getLab() != null
-                && project.getLab().getManager() != null
-                && Objects.equals(project.getLab().getManager().getId(), actor.getId());
+        boolean managerScope = projectAccessService.canManage(actor, project);
         boolean canReview = proposal.getStatus() == TaskProposalStatus.PENDING
                 && (managerScope || ledGroupIds.contains(proposal.getGroupId()));
         return new TaskProposalListItemResponse(
@@ -348,14 +347,15 @@ public class TaskProposalServiceImpl implements TaskProposalService {
 
     private List<Long> submissionRecipientUserIds(
             GroupEntity group,
-            Laboratory laboratory
+            ProjectEntity project
     ) {
         TreeSet<Long> recipientUserIds = new TreeSet<>(
                 groupMemberRepository.findActiveLeaderUserIdsForProposalNotification(group.getId())
         );
-        User manager = laboratory.getManager();
-        if (manager != null && isUsableActor(manager) && manager.hasRole("LAB_MANAGER")) {
-            recipientUserIds.add(manager.getId());
+        for (User manager : java.util.Arrays.asList(project.getManager(), project.getSecretary())) {
+            if (manager != null && isUsableActor(manager)) {
+                recipientUserIds.add(manager.getId());
+            }
         }
         return new ArrayList<>(recipientUserIds);
     }
@@ -426,10 +426,8 @@ public class TaskProposalServiceImpl implements TaskProposalService {
                         "Laboratory", laboratoryId));
 
         boolean authorized = false;
-        if (actor.hasRole("LAB_MANAGER")) {
-            authorized = laboratoryRepository
-                    .findManagedByIdForStatusAuthorization(laboratory.getId(), actor.getId())
-                    .isPresent();
+        if (projectAccessService.canManage(actor, project)) {
+            authorized = true;
         }
         if (!authorized && actor.hasRole("STUDENT")) {
             authorized = groupMemberRepository

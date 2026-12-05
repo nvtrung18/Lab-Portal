@@ -7,16 +7,19 @@ import com.web.labportalbackend.admin.audit.enums.AuditModule;
 import com.web.labportalbackend.admin.audit.service.AuditLogService;
 import com.web.labportalbackend.lab.dto.response.ApplicationResponseDTO;
 import com.web.labportalbackend.common.enums.ApplicationStatus;
-import com.web.labportalbackend.common.enums.LabStatus;
+import com.web.labportalbackend.research.entity.ProjectEntity;
+import com.web.labportalbackend.research.enums.ProjectMemberSource;
+import com.web.labportalbackend.research.repository.ProjectRepository;
+import com.web.labportalbackend.research.security.ProjectAccessService;
+import com.web.labportalbackend.research.service.ProjectMembershipService;
+import com.web.labportalbackend.research.service.ProjectNotificationService;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.context.SecurityContextHolder;
 import com.web.labportalbackend.common.exception.ApplicationAlreadyReviewedException;
 import com.web.labportalbackend.common.exception.DuplicateApplicationException;
 import com.web.labportalbackend.common.exception.ResourceNotFoundException;
 import com.web.labportalbackend.lab.entity.Application;
-import com.web.labportalbackend.lab.entity.Laboratory;
-import com.web.labportalbackend.lab.entity.Membership;
 import com.web.labportalbackend.lab.repository.ApplicationRepository;
-import com.web.labportalbackend.lab.repository.LaboratoryRepository;
-import com.web.labportalbackend.lab.repository.MembershipRepository;
 import com.web.labportalbackend.lab.service.ApplicationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -48,16 +51,18 @@ public class ApplicationServiceImpl implements ApplicationService {
 
     private final ApplicationRepository applicationRepository;
     private final UserRepository userRepository;
-    private final LaboratoryRepository laboratoryRepository;
-    private final MembershipRepository membershipRepository;
+    private final ProjectRepository projectRepository;
+    private final ProjectAccessService projectAccessService;
+    private final ProjectMembershipService projectMembershipService;
     private final AuditLogService auditLogService;
+    private final ProjectNotificationService projectNotificationService;
 
     @Value("${app.storage.cv-path:uploads/cv}")
     private String cvStoragePath;
 
     @Override @Transactional
-    public ApplicationResponseDTO apply(Long labId, Long userId, String cvUrl, MultipartFile cvFile) {
-        log.info("Processing application: userId={}, labId={}", userId, labId);
+    public ApplicationResponseDTO apply(Long projectId, Long userId, String cvUrl, MultipartFile cvFile) {
+        log.info("Processing application: userId={}, projectId={}", userId, projectId);
         String normalizedCvUrl = normalizeCvUrl(cvUrl);
         boolean hasCvFile = cvFile != null && !cvFile.isEmpty();
 
@@ -69,20 +74,24 @@ public class ApplicationServiceImpl implements ApplicationService {
         }
 
         User user = userRepository.findById(userId).orElseThrow(() -> new ResourceNotFoundException("User", userId));
-        Laboratory lab = laboratoryRepository.findById(labId).orElseThrow(() -> new ResourceNotFoundException("Laboratory", labId));
-        if (lab.getStatus() != LabStatus.AVAILABLE) {
-            throw new IllegalArgumentException("Lab is inactive and cannot receive applications.");
+        if (!projectAccessService.canApplyToProjects(user)) {
+            throw new AccessDeniedException("Managers and admins do not apply to projects");
         }
-        if (membershipRepository.existsByUserIdAndLaboratoryIdAndActiveTrueAndDeletedFalse(userId, labId)) {
-            throw new DuplicateApplicationException("User is already an active member of this laboratory.");
+        ProjectEntity project = projectRepository.findByIdAndDeletedFalseAndActiveTrue(projectId)
+                .orElseThrow(() -> new ResourceNotFoundException("Project", projectId));
+        if (project.getApprovalStatus() != com.web.labportalbackend.research.enums.ProjectApprovalStatus.APPROVED) {
+            throw new IllegalArgumentException("Only approved projects can receive applications.");
         }
-        if (applicationRepository.existsByUserIdAndLaboratoryIdAndStatusAndDeletedFalse(userId, labId, ApplicationStatus.PENDING)) {
-            throw new DuplicateApplicationException("User already has a pending application for this laboratory.");
+        if (projectAccessService.isMember(user, project)) {
+            throw new DuplicateApplicationException("User is already a member of this project.");
+        }
+        if (applicationRepository.existsByUserIdAndProjectIdAndStatusAndDeletedFalse(userId, projectId, ApplicationStatus.PENDING)) {
+            throw new DuplicateApplicationException("User already has a pending application for this project.");
         }
         StoredCvFile storedCvFile = hasCvFile ? storeCvFile(cvFile) : null;
         Application app = new Application();
         app.setUser(user);
-        app.setLaboratory(lab);
+        app.setProject(project);
         app.setCvUrl(normalizedCvUrl);
         if (storedCvFile != null) {
             app.setCvFileUrl(storedCvFile.url());
@@ -91,38 +100,41 @@ public class ApplicationServiceImpl implements ApplicationService {
             app.setCvSize(storedCvFile.size());
         }
         Application saved = applicationRepository.save(app);
+        projectNotificationService.applicationSubmitted(saved);
         log.info("Application created: id={}", saved.getId());
         return mapToDTO(saved);
     }
 
     @Override @Transactional
-    public ApplicationResponseDTO review(Long applicationId, ApplicationStatus newStatus) {
+    public ApplicationResponseDTO review(Long applicationId, ApplicationStatus newStatus, String rejectionReason) {
         Application app = applicationRepository.findById(applicationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Application", applicationId));
+        User reviewer = currentUser();
+        projectAccessService.assertCanDecide(reviewer, app.getProject());
         if (app.getStatus() != ApplicationStatus.PENDING) throw new ApplicationAlreadyReviewedException(applicationId);
+        if (newStatus != ApplicationStatus.APPROVED && newStatus != ApplicationStatus.REJECTED) {
+            throw new IllegalArgumentException("An application can only be approved or rejected.");
+        }
+        if (newStatus == ApplicationStatus.REJECTED && (rejectionReason == null || rejectionReason.isBlank())) {
+            throw new IllegalArgumentException("A rejection reason is required.");
+        }
         app.setStatus(newStatus);
+        app.setRejectionReason(newStatus == ApplicationStatus.REJECTED ? rejectionReason.trim() : null);
+        app.setReviewedBy(reviewer);
+        app.setReviewedAt(java.time.Instant.now());
         Application updated = applicationRepository.save(app);
         if (newStatus == ApplicationStatus.APPROVED) {
-            Membership membership = membershipRepository
-                    .findByUserIdAndLaboratoryIdAndDeletedFalse(app.getUser().getId(), app.getLaboratory().getId())
-                    .orElseGet(() -> {
-                        Membership created = new Membership();
-                        created.setUser(app.getUser());
-                        created.setLaboratory(app.getLaboratory());
-                        return created;
-                    });
-            membership.setRole("MEMBER");
-            membership.setActive(true);
-            membershipRepository.save(membership);
-            log.info("Membership activated: userId={}, labId={}", app.getUser().getId(), app.getLaboratory().getId());
+            projectMembershipService.ensureMember(app.getProject(), app.getUser(), ProjectMemberSource.APPLICATION, reviewer);
+            log.info("Project membership granted: userId={}, projectId={}", app.getUser().getId(), app.getProject().getId());
         }
+        projectNotificationService.applicationReviewed(updated);
         auditLogService.logCurrentUser(
                 AuditAction.REVIEW_APPLICATION,
                 AuditModule.LAB,
                 "APPLICATION",
                 updated.getId(),
-                "Manager đã duyệt hồ sơ ứng tuyển của " + displayName(app.getUser())
-                        + " vào " + app.getLaboratory().getLabName() + " với kết quả " + newStatus + "."
+                "Trưởng dự án đã duyệt hồ sơ ứng tuyển của " + displayName(app.getUser())
+                        + " vào dự án " + app.getProject().getTitle() + " với kết quả " + newStatus + "."
         );
         return mapToDTO(updated);
     }
@@ -135,25 +147,45 @@ public class ApplicationServiceImpl implements ApplicationService {
 
     @Override @Transactional(readOnly = true)
     public Page<ApplicationResponseDTO> getApplications(Pageable pageable) {
-        return applicationRepository.findByDeletedFalse(pageable).map(this::mapToDTO);
+        User current = currentUser();
+        return toPage(applicationRepository.findByProjectManagerId(current.getId()).stream().map(this::mapToDTO).toList(), pageable);
     }
 
     @Override @Transactional(readOnly = true)
     public ApplicationResponseDTO getApplicationById(Long applicationId) {
-        return mapToDTO(applicationRepository.findById(applicationId)
-                .orElseThrow(() -> new ResourceNotFoundException("Application", applicationId)));
+        Application app = applicationRepository.findById(applicationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Application", applicationId));
+        User current = currentUser();
+        if (!app.getUser().getId().equals(current.getId()) && !projectAccessService.canDecide(current, app.getProject())) {
+            throw new AccessDeniedException("Cannot access this application");
+        }
+        return mapToDTO(app);
     }
 
     @Override @Transactional(readOnly = true)
     public Page<ApplicationResponseDTO> getApplicationsByUserId(Long userId, Pageable pageable) {
         if (!userRepository.existsById(userId)) throw new ResourceNotFoundException("User", userId);
+        if (!currentUser().getId().equals(userId)) {
+            throw new AccessDeniedException("Cannot access another user's applications");
+        }
         return toPage(applicationRepository.findByUserIdAndDeletedFalse(userId).stream().map(this::mapToDTO).toList(), pageable);
     }
 
     @Override @Transactional(readOnly = true)
-    public Page<ApplicationResponseDTO> getApplicationsByLabId(Long labId, Pageable pageable) {
-        if (!laboratoryRepository.existsById(labId)) throw new ResourceNotFoundException("Laboratory", labId);
-        return toPage(applicationRepository.findByLaboratoryIdAndDeletedFalse(labId).stream().map(this::mapToDTO).toList(), pageable);
+    public Page<ApplicationResponseDTO> getApplicationsByProjectId(Long projectId, Pageable pageable) {
+        ProjectEntity project = projectRepository.findByIdAndDeletedFalseAndActiveTrue(projectId)
+                .orElseThrow(() -> new ResourceNotFoundException("Project", projectId));
+        projectAccessService.assertCanDecide(currentUser(), project);
+        return toPage(applicationRepository.findByProjectIdAndDeletedFalse(projectId).stream().map(this::mapToDTO).toList(), pageable);
+    }
+
+    private User currentUser() {
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw new AccessDeniedException("Authentication is required");
+        }
+        return userRepository.findByUsername(authentication.getName())
+                .orElseThrow(() -> new ResourceNotFoundException("User", "username", authentication.getName()));
     }
 
     private ApplicationResponseDTO mapToDTO(Application app) {
@@ -161,8 +193,10 @@ public class ApplicationServiceImpl implements ApplicationService {
                 .id(app.getId()).userId(app.getUser().getId())
                 .applicantName(app.getUser().getFullName())
                 .applicantEmail(app.getUser().getEmail())
-                .labId(app.getLaboratory().getId())
-                .labName(app.getLaboratory().getLabName())
+                .projectId(app.getProject().getId())
+                .projectTitle(app.getProject().getTitle())
+                .rejectionReason(app.getRejectionReason())
+                .reviewedAt(app.getReviewedAt())
                 .cvUrl(app.getCvUrl())
                 .cvFileUrl(app.getCvFileUrl())
                 .cvFileName(app.getCvFileName())

@@ -4,6 +4,7 @@ import com.web.labportalbackend.admin.audit.service.AuditLogService;
 import com.web.labportalbackend.admin.systemconfig.dto.SystemConfigResponse;
 import com.web.labportalbackend.admin.systemconfig.service.SystemConfigService;
 import com.web.labportalbackend.common.exception.ReportVersionConflictException;
+import com.web.labportalbackend.common.exception.ResourceNotFoundException;
 import com.web.labportalbackend.notification.service.NotificationEmitter;
 import com.web.labportalbackend.auth.entity.Role;
 import com.web.labportalbackend.auth.entity.User;
@@ -26,7 +27,10 @@ import com.web.labportalbackend.research.enums.ManagerReportDecision;
 import com.web.labportalbackend.research.enums.MilestoneStatus;
 import com.web.labportalbackend.research.enums.TaskStatus;
 import com.web.labportalbackend.lab.entity.Laboratory;
-import com.web.labportalbackend.lab.repository.LaboratoryRepository;
+import com.web.labportalbackend.lab.service.LabContextService;
+import com.web.labportalbackend.auth.security.SystemAccessService;
+import com.web.labportalbackend.research.repository.ProjectMemberRepository;
+import com.web.labportalbackend.research.security.ProjectAccessService;
 import com.web.labportalbackend.research.repository.GroupMemberRepository;
 import com.web.labportalbackend.research.repository.GroupRepository;
 import com.web.labportalbackend.research.repository.CommentRepository;
@@ -40,7 +44,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -70,12 +73,14 @@ class ReportServiceImplTest {
     NotificationEmitter notificationEmitter;
 
     @Mock
+    private ReportNotificationService reportNotificationService;
+
+    @Mock
     private ReportRepository reportRepository;
 
     @Mock
     private TaskRepository taskRepository;
 
-    @InjectMocks
     private ReportServiceImpl reportService;
 
     @Mock
@@ -91,7 +96,7 @@ class ReportServiceImplTest {
     private CommentRepository commentRepository;
 
     @Mock
-    private LaboratoryRepository laboratoryRepository;
+    private LabContextService labContextService;
 
     @Mock
     private UserRepository userRepository;
@@ -110,6 +115,24 @@ class ReportServiceImplTest {
 
     @BeforeEach
     void cleanStorageDirectory() throws IOException {
+        reportService = new ReportServiceImpl(
+                reportRepository,
+                taskRepository,
+                milestoneRepository,
+                groupRepository,
+                groupMemberRepository,
+                commentRepository,
+                labContextService,
+                new ProjectAccessService(
+                        org.mockito.Mockito.mock(ProjectMemberRepository.class),
+                        groupMemberRepository,
+                        new SystemAccessService()),
+                userRepository,
+                researchLogService,
+                systemConfigService,
+                auditLogService,
+                notificationEmitter,
+                reportNotificationService);
         deleteDirectoryIfExists(Paths.get("storage/reports").toAbsolutePath().normalize());
         deleteDirectoryIfExists(Paths.get("../storage/reports").toAbsolutePath().normalize());
         testReportStorageDir = Files.createTempDirectory("report-service-test-");
@@ -426,8 +449,8 @@ class ReportServiceImplTest {
     }
 
     @Test
-    void getPendingManagerReviewByLab_returnsLeaderReviewedReportsForManagedLab() {
-        User manager = authenticate(2L, "manager", "LAB_MANAGER");
+    void getPendingManagerReviewByLab_returnsLeaderReviewedReportsForCurrentProjectLead() {
+        User manager = authenticate(2L, "manager", "LECTURER");
         Laboratory lab = new Laboratory();
         lab.setId(1L);
         ReportEntity report = report(100L, 10L, 1);
@@ -436,12 +459,12 @@ class ReportServiceImplTest {
         GroupEntity group = new GroupEntity();
         group.setId(90L);
         group.setName("Nhóm AI");
-        MilestoneEntity milestone = managerMilestone(lab);
+        MilestoneEntity milestone = managerMilestone(manager);
         milestone.setTitle("Mốc kiểm thử");
         TaskEntity task = task(10L);
 
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab));
-        when(reportRepository.findPendingManagerReviewByLabId(org.mockito.ArgumentMatchers.eq(1L), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(List.of(report));
+        when(labContextService.getAlelaNetwork()).thenReturn(lab);
+        when(reportRepository.findPendingManagerReviewByManagerId(org.mockito.ArgumentMatchers.eq(2L), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(List.of(report));
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(5L)).thenReturn(Optional.of(milestone));
         when(groupRepository.findByIdAndDeletedFalseAndActiveTrue(90L)).thenReturn(Optional.of(group));
         when(taskRepository.findById(10L)).thenReturn(Optional.of(task));
@@ -456,16 +479,15 @@ class ReportServiceImplTest {
     }
 
     @Test
-    void getPendingManagerReviewByLab_rejectsAnotherManagedLab() {
-        User manager = authenticate(2L, "manager", "LAB_MANAGER");
-        Laboratory managedLab = new Laboratory();
-        managedLab.setId(1L);
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId()))
-                .thenReturn(Optional.of(managedLab));
+    void getPendingManagerReviewByLab_rejectsLabOtherThanTheSingleLab() {
+        authenticate(2L, "manager", "LECTURER");
+        Laboratory singleLab = new Laboratory();
+        singleLab.setId(1L);
+        when(labContextService.getAlelaNetwork()).thenReturn(singleLab);
 
-        assertThrows(AccessDeniedException.class, () -> reportService.getPendingManagerReviewByLab(2L));
+        assertThrows(ResourceNotFoundException.class, () -> reportService.getPendingManagerReviewByLab(2L));
 
-        verify(reportRepository, never()).findPendingManagerReviewByLabId(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean());
+        verify(reportRepository, never()).findPendingManagerReviewByManagerId(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean());
     }
 
     @Test
@@ -660,7 +682,7 @@ class ReportServiceImplTest {
                 .thenReturn(Optional.of(GroupRole.LEADER));
 
         AccessDeniedException exception = assertThrows(AccessDeniedException.class, () -> reportService.leaderReview(100L, request));
-        assertEquals("Bạn không thể tự xử lý báo cáo của chính mình. Báo cáo này sẽ do quản lý PTN duyệt.", exception.getMessage());
+        assertEquals("Bạn không thể tự xử lý báo cáo của chính mình. Báo cáo này sẽ do Quản lý dự án duyệt.", exception.getMessage());
         verify(reportRepository, never()).save(any());
     }
 
@@ -726,17 +748,14 @@ class ReportServiceImplTest {
 
     @Test
     void managerReview_approveMilestoneReportCompletesMilestone() {
-        User manager = authenticate(2L, "manager", "LAB_MANAGER");
-        Laboratory lab = new Laboratory();
-        lab.setId(1L);
-        MilestoneEntity milestone = managerMilestone(lab);
+        User manager = authenticate(2L, "manager", "LECTURER");
+        MilestoneEntity milestone = managerMilestone(manager);
         ReportEntity report = report(100L, null, 1);
         report.setStatus(ReportStatus.LEADER_REVIEWED);
         ManagerReviewReportRequest request = managerRequest(ManagerReportDecision.APPROVE);
 
         when(reportRepository.findById(100L)).thenReturn(Optional.of(report));
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(5L)).thenReturn(Optional.of(milestone));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab));
         when(reportRepository.saveAndFlush(report)).thenReturn(report);
 
         ReportResponse response = reportService.managerReview(100L, request);
@@ -750,23 +769,19 @@ class ReportServiceImplTest {
         ArgumentCaptor<com.web.labportalbackend.research.entity.CommentEntity> commentCaptor =
                 ArgumentCaptor.forClass(com.web.labportalbackend.research.entity.CommentEntity.class);
         verify(commentRepository).save(commentCaptor.capture());
-        assertEquals("Quản lý PTN đã chấp nhận báo cáo: " + request.getComment(), commentCaptor.getValue().getContent());
+        assertEquals("Quản lý dự án đã chấp nhận báo cáo: " + request.getComment(), commentCaptor.getValue().getContent());
     }
 
     @Test
-    void managerReview_rejectsReportFromAnotherLab() {
-        User manager = authenticate(2L, "manager", "LAB_MANAGER");
-        Laboratory myLab = new Laboratory();
-        myLab.setId(1L);
-        Laboratory otherLab = new Laboratory();
-        otherLab.setId(2L);
-        MilestoneEntity milestone = managerMilestone(otherLab);
+    void managerReview_rejectsUserWhoIsNotLeadOfTheReportsProject() {
+        authenticate(2L, "manager", "LECTURER");
+        User otherLead = user(9L, "other-lead", "Other Lead", "other@labportal.com");
+        MilestoneEntity milestone = managerMilestone(otherLead);
         ReportEntity report = report(100L, null, 1);
         report.setStatus(ReportStatus.LEADER_REVIEWED);
 
         when(reportRepository.findById(100L)).thenReturn(Optional.of(report));
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(5L)).thenReturn(Optional.of(milestone));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(myLab));
 
         AccessDeniedException exception = assertThrows(
                 AccessDeniedException.class,
@@ -778,16 +793,13 @@ class ReportServiceImplTest {
 
     @Test
     void managerReview_rejectsSubmittedReportWhenLeaderReviewRequired() {
-        User manager = authenticate(2L, "manager", "LAB_MANAGER");
-        Laboratory lab = new Laboratory();
-        lab.setId(1L);
-        MilestoneEntity milestone = managerMilestone(lab);
+        User manager = authenticate(2L, "manager", "LECTURER");
+        MilestoneEntity milestone = managerMilestone(manager);
         ReportEntity report = report(100L, null, 1);
         report.setStatus(ReportStatus.SUBMITTED);
 
         when(reportRepository.findById(100L)).thenReturn(Optional.of(report));
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(5L)).thenReturn(Optional.of(milestone));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab));
 
         SystemConfigResponse config = mock(SystemConfigResponse.class);
         SystemConfigResponse.ResearchConfig researchConfig = mock(SystemConfigResponse.ResearchConfig.class);
@@ -805,17 +817,14 @@ class ReportServiceImplTest {
 
     @Test
     void managerReview_requestRevisionRequiresNewSubmissionAndDoesNotCompleteMilestone() {
-        User manager = authenticate(2L, "manager", "LAB_MANAGER");
-        Laboratory lab = new Laboratory();
-        lab.setId(1L);
-        MilestoneEntity milestone = managerMilestone(lab);
+        User manager = authenticate(2L, "manager", "LECTURER");
+        MilestoneEntity milestone = managerMilestone(manager);
         milestone.setProgressPercent(100);
         ReportEntity report = report(100L, null, 1);
         report.setStatus(ReportStatus.LEADER_REVIEWED);
 
         when(reportRepository.findById(100L)).thenReturn(Optional.of(report));
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(5L)).thenReturn(Optional.of(milestone));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab));
         when(reportRepository.saveAndFlush(report)).thenReturn(report);
 
         ReportResponse response = reportService.managerReview(
@@ -829,21 +838,18 @@ class ReportServiceImplTest {
         ArgumentCaptor<com.web.labportalbackend.research.entity.CommentEntity> commentCaptor =
                 ArgumentCaptor.forClass(com.web.labportalbackend.research.entity.CommentEntity.class);
         verify(commentRepository).save(commentCaptor.capture());
-        assertEquals("Quản lý PTN yêu cầu nộp lại báo cáo: Nhận xét duyệt báo cáo.", commentCaptor.getValue().getContent());
+        assertEquals("Quản lý dự án yêu cầu nộp lại báo cáo: Nhận xét duyệt báo cáo.", commentCaptor.getValue().getContent());
     }
 
     @Test
     void managerReview_rejectsOlderVersionWhenANewerSubmissionExists() {
-        User manager = authenticate(2L, "manager", "LAB_MANAGER");
-        Laboratory lab = new Laboratory();
-        lab.setId(1L);
-        MilestoneEntity milestone = managerMilestone(lab);
+        User manager = authenticate(2L, "manager", "LECTURER");
+        MilestoneEntity milestone = managerMilestone(manager);
         ReportEntity report = report(100L, null, 1);
         report.setStatus(ReportStatus.LEADER_REVIEWED);
 
         when(reportRepository.findById(100L)).thenReturn(Optional.of(report));
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(5L)).thenReturn(Optional.of(milestone));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab));
         when(reportRepository.existsBySubmissionScopeAndVersionGreaterThan(report.getSubmissionScope(), report.getVersion()))
                 .thenReturn(true);
 
@@ -859,10 +865,8 @@ class ReportServiceImplTest {
 
     @Test
     void managerReview_approveTaskReportCompletesTaskButKeepsMilestoneOpenWhenOtherTasksRemain() {
-        User manager = authenticate(2L, "manager", "LAB_MANAGER");
-        Laboratory lab = new Laboratory();
-        lab.setId(1L);
-        MilestoneEntity milestone = managerMilestone(lab);
+        User manager = authenticate(2L, "manager", "LECTURER");
+        MilestoneEntity milestone = managerMilestone(manager);
         ReportEntity report = report(100L, 10L, 1);
         report.setStatus(ReportStatus.LEADER_REVIEWED);
         TaskEntity task = task(10L);
@@ -871,7 +875,6 @@ class ReportServiceImplTest {
 
         when(reportRepository.findById(100L)).thenReturn(Optional.of(report));
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(5L)).thenReturn(Optional.of(milestone));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab));
         when(taskRepository.findById(10L)).thenReturn(Optional.of(task));
         TaskEntity outstanding = task(11L);
         when(taskRepository.findByMilestoneIdAndDeletedFalseAndActiveTrueOrderByDeadlineAscCreatedAtAsc(5L))
@@ -891,10 +894,8 @@ class ReportServiceImplTest {
 
     @Test
     void managerReview_doesNotCompleteMilestoneWhileLatestReportForAnotherTaskIsPending() {
-        User manager = authenticate(2L, "manager", "LAB_MANAGER");
-        Laboratory lab = new Laboratory();
-        lab.setId(1L);
-        MilestoneEntity milestone = managerMilestone(lab);
+        User manager = authenticate(2L, "manager", "LECTURER");
+        MilestoneEntity milestone = managerMilestone(manager);
         ReportEntity report = report(100L, 10L, 1);
         report.setStatus(ReportStatus.LEADER_REVIEWED);
         TaskEntity reviewedTask = task(10L);
@@ -907,7 +908,6 @@ class ReportServiceImplTest {
 
         when(reportRepository.findById(100L)).thenReturn(Optional.of(report));
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(5L)).thenReturn(Optional.of(milestone));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab));
         when(taskRepository.findById(10L)).thenReturn(Optional.of(reviewedTask));
         when(taskRepository.findByMilestoneIdAndDeletedFalseAndActiveTrueOrderByDeadlineAscCreatedAtAsc(5L))
                 .thenReturn(List.of(reviewedTask, completedTask));
@@ -923,10 +923,8 @@ class ReportServiceImplTest {
 
     @Test
     void managerReview_requestRevisionMovesReportedTaskBackForCorrection() {
-        User manager = authenticate(2L, "manager", "LAB_MANAGER");
-        Laboratory lab = new Laboratory();
-        lab.setId(1L);
-        MilestoneEntity milestone = managerMilestone(lab);
+        User manager = authenticate(2L, "manager", "LECTURER");
+        MilestoneEntity milestone = managerMilestone(manager);
         ReportEntity report = report(100L, 10L, 1);
         report.setStatus(ReportStatus.LEADER_REVIEWED);
         TaskEntity task = task(10L);
@@ -934,7 +932,6 @@ class ReportServiceImplTest {
 
         when(reportRepository.findById(100L)).thenReturn(Optional.of(report));
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(5L)).thenReturn(Optional.of(milestone));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab));
         when(taskRepository.findById(10L)).thenReturn(Optional.of(task));
         when(taskRepository.findByMilestoneIdAndDeletedFalseAndActiveTrueOrderByDeadlineAscCreatedAtAsc(5L))
                 .thenReturn(List.of(task));
@@ -1158,10 +1155,10 @@ class ReportServiceImplTest {
         return user;
     }
 
-    private MilestoneEntity managerMilestone(Laboratory lab) {
+    private MilestoneEntity managerMilestone(User lead) {
         ProjectEntity project = new ProjectEntity();
         project.setId(50L);
-        project.setLab(lab);
+        project.setManager(lead);
         MilestoneEntity milestone = new MilestoneEntity();
         milestone.setId(5L);
         milestone.setProject(project);

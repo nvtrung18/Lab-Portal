@@ -3,8 +3,7 @@ package com.web.labportalbackend.research.service.impl;
 import com.web.labportalbackend.auth.entity.User;
 import com.web.labportalbackend.auth.repository.UserRepository;
 import com.web.labportalbackend.common.exception.ResourceNotFoundException;
-import com.web.labportalbackend.lab.entity.Laboratory;
-import com.web.labportalbackend.lab.repository.LaboratoryRepository;
+import com.web.labportalbackend.research.security.ProjectAccessService;
 import com.web.labportalbackend.research.dto.request.CreateCommentRequest;
 import com.web.labportalbackend.research.dto.response.CommentResponse;
 import com.web.labportalbackend.research.entity.CommentEntity;
@@ -38,7 +37,7 @@ public class ReviewServiceImpl implements ReviewService {
     private final ReportRepository reportRepository;
     private final MilestoneRepository milestoneRepository;
     private final GroupMemberRepository groupMemberRepository;
-    private final LaboratoryRepository laboratoryRepository;
+    private final ProjectAccessService projectAccessService;
     private final UserRepository userRepository;
 
     @Override
@@ -92,18 +91,18 @@ public class ReviewServiceImpl implements ReviewService {
     }
 
     private CommentResponse toResponse(CommentEntity comment, ReportEntity report, User author) {
-        boolean manager = author.hasRole("LAB_MANAGER");
+        boolean manager = isProjectManager(author, report);
         GroupRole groupRole = manager
                 ? null
                 : groupMemberRepository.findActiveRoleByReportIdAndUserId(report.getId(), author.getId())
                         .orElse(null);
-        String authorRole = manager ? "LAB_MANAGER" : "STUDENT";
+        String authorRole = manager ? "PROJECT_MANAGER" : "STUDENT";
         return CommentMapper.toResponse(comment, author, authorRole, groupRole);
     }
 
     private boolean canViewReport(User user, ReportEntity report) {
-        if (user.hasRole("LAB_MANAGER")) {
-            return managerOwnsReportLab(user.getId(), report);
+        if (isProjectManager(user, report)) {
+            return true;
         }
         if (!user.hasRole("STUDENT")) {
             return false;
@@ -118,19 +117,11 @@ public class ReviewServiceImpl implements ReviewService {
         return user.getId().equals(report.getSubmittedById()) || ALLOW_GROUP_COMMENT_EXCHANGE;
     }
 
-    private boolean managerOwnsReportLab(Long managerId, ReportEntity report) {
+    /** The project lead or secretary of the project that owns the report. */
+    private boolean isProjectManager(User user, ReportEntity report) {
         MilestoneEntity milestone = milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(report.getMilestoneId())
                 .orElseThrow(() -> new ResourceNotFoundException("Milestone", report.getMilestoneId()));
-        Long reportLabId = milestone.getProject().getLab() == null
-                ? null
-                : milestone.getProject().getLab().getId();
-        if (reportLabId == null) {
-            return false;
-        }
-        return laboratoryRepository.findFirstByManagerIdAndDeletedFalse(managerId)
-                .map(Laboratory::getId)
-                .filter(reportLabId::equals)
-                .isPresent();
+        return projectAccessService.canManage(user, milestone.getProject());
     }
 
     private Optional<GroupRole> findReportGroupRole(ReportEntity report, Long userId) {

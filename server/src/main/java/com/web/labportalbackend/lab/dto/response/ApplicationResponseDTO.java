@@ -13,8 +13,10 @@ public class ApplicationResponseDTO {
     @Schema(description = "Applicant user ID", example = "5") private Long userId;
     @Schema(description = "Applicant display name", example = "Nguyen Van A") private String applicantName;
     @Schema(description = "Applicant email", example = "student@labportal.com") private String applicantEmail;
-    @Schema(description = "Target laboratory ID", example = "2") private Long labId;
-    @Schema(description = "Laboratory name", example = "Physics Lab A") private String labName;
+    @Schema(description = "ID of the project the user applied to join", example = "2") private Long projectId;
+    @Schema(description = "Title of the project the user applied to join", example = "Smart campus") private String projectTitle;
+    @Schema(description = "Reason given by the project lead when the application was rejected; null otherwise", nullable = true) private String rejectionReason;
+    @Schema(description = "When the project lead reviewed the application; null while it is pending", nullable = true) private Instant reviewedAt;
     @Schema(description = "CV URL submitted by the applicant") private String cvUrl;
     @Schema(description = "Uploaded CV file URL") private String cvFileUrl;
     @Schema(description = "Uploaded CV original file name") private String cvFileName;

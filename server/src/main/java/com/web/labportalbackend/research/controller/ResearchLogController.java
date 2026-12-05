@@ -30,7 +30,7 @@ public class ResearchLogController {
 
     @GetMapping("/projects/{projectId}/logs")
     @Operation(summary = "Get research logs by project")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER', 'STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<List<ResearchLogResponse>>> getProjectLogs(
             @PathVariable Long projectId,
             @RequestParam(required = false) Long groupId,
@@ -49,7 +49,7 @@ public class ResearchLogController {
 
     @GetMapping("/research-groups/{groupId}/logs")
     @Operation(summary = "Get research logs by group")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER', 'STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<List<ResearchLogResponse>>> getGroupLogs(
             @PathVariable Long groupId,
             @RequestParam(required = false) Long milestoneId,
@@ -67,7 +67,7 @@ public class ResearchLogController {
 
     @PostMapping("/logs")
     @Operation(summary = "Create a manual research log")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER', 'STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<ResearchLogResponse>> createLog(
             @Valid @RequestBody CreateResearchLogRequest request
     ) {

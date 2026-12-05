@@ -22,6 +22,7 @@ import com.web.labportalbackend.research.repository.GroupRepository;
 import com.web.labportalbackend.research.repository.ProjectRepository;
 import com.web.labportalbackend.research.repository.ReportRepository;
 import com.web.labportalbackend.research.repository.TaskRepository;
+import com.web.labportalbackend.research.security.ProjectAccessService;
 import com.web.labportalbackend.research.security.TaskPermissionHelper;
 import java.util.List;
 import java.util.Set;
@@ -37,6 +38,7 @@ public class AiResearchCapabilityPermissionAdapter implements AiCapabilityPermis
     private final ReportRepository reportRepository;
     private final GroupMemberRepository groupMemberRepository;
     private final LaboratoryRepository laboratoryRepository;
+    private final ProjectAccessService projectAccessService;
 
     public AiResearchCapabilityPermissionAdapter(TaskPermissionHelper taskPermissionHelper,
                                                  ProjectRepository projectRepository,
@@ -44,7 +46,9 @@ public class AiResearchCapabilityPermissionAdapter implements AiCapabilityPermis
                                                  TaskRepository taskRepository,
                                                  ReportRepository reportRepository,
                                                  GroupMemberRepository groupMemberRepository,
-                                                 LaboratoryRepository laboratoryRepository) {
+                                                 LaboratoryRepository laboratoryRepository,
+                                                 ProjectAccessService projectAccessService) {
+        this.projectAccessService = projectAccessService;
         this.taskPermissionHelper = taskPermissionHelper;
         this.projectRepository = projectRepository;
         this.groupRepository = groupRepository;
@@ -83,7 +87,8 @@ public class AiResearchCapabilityPermissionAdapter implements AiCapabilityPermis
         }
         boolean permitted = role == AiAssistantSystemRole.LAB_MANAGER
                 ? laboratoryRepository.existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(project.getLab().getId(), actor.getId())
-                : role == AiAssistantSystemRole.STUDENT && canStudentViewProjectContext(actor.getId(), project);
+                : role == AiAssistantSystemRole.STUDENT && (projectAccessService.canManage(actor, project)
+                        || canStudentViewProjectContext(actor.getId(), project));
         if (!permitted) {
             return Evaluation.denied(AiCapabilityDenialReason.RESOURCE_OUT_OF_SCOPE);
         }
@@ -119,6 +124,11 @@ public class AiResearchCapabilityPermissionAdapter implements AiCapabilityPermis
                         AiResourceScope.MANAGED_LAB, AiCapabilityEvidence.MANAGED_LAB);
             }
         }
+        if (role == AiAssistantSystemRole.STUDENT && projectAccessService.canManage(actor, project)) {
+            // Lead or secretary of the project that owns the group.
+            return allow(AiResourceType.GROUP, group.getId(), labId, project.getId(), group.getId(), null,
+                    AiResourceScope.EXISTING_BUSINESS_PERMISSION, AiCapabilityEvidence.EXISTING_PERMISSION);
+        }
         if (role == AiAssistantSystemRole.STUDENT) {
             return Evaluation.denied(AiCapabilityDenialReason.NOT_GROUP_MEMBER);
         }
@@ -148,6 +158,9 @@ public class AiResearchCapabilityPermissionAdapter implements AiCapabilityPermis
         if (taskPermissionHelper.isTaskAssignee(actor.getId(), scope.task())) {
             return allowTask(scope, AiResourceScope.ASSIGNED, AiCapabilityEvidence.ASSIGNMENT);
         }
+        if (projectAccessService.canManage(actor, scope.project())) {
+            return allowTask(scope, AiResourceScope.EXISTING_BUSINESS_PERMISSION, AiCapabilityEvidence.EXISTING_PERMISSION);
+        }
         GroupRole memberRole = groupMemberRepository.findActiveRoleByGroupIdAndUserId(scope.group().getId(), actor.getId())
                 .orElse(null);
         if (memberRole == GroupRole.MEMBER) {
@@ -167,7 +180,7 @@ public class AiResearchCapabilityPermissionAdapter implements AiCapabilityPermis
     }
 
     private Evaluation proposalDraft(User actor, AiCapabilityRequest request, AiAssistantSystemRole role) {
-        if (role != AiAssistantSystemRole.STUDENT || !actor.hasRole("STUDENT") || actor.getRoles() == null || actor.getRoles().size() != 1) {
+        if (role != AiAssistantSystemRole.STUDENT || !canProposeTasks(actor)) {
             return Evaluation.denied(AiCapabilityDenialReason.ROLE_NOT_ALLOWED);
         }
         ProjectEntity project = activeProject(request.parentResource().id());
@@ -209,6 +222,9 @@ public class AiResearchCapabilityPermissionAdapter implements AiCapabilityPermis
         if (taskPermissionHelper.isTaskAssignee(actor.getId(), scope.task())) {
             return allowTask(scope, AiResourceScope.ASSIGNED, AiCapabilityEvidence.ASSIGNMENT);
         }
+        if (projectAccessService.canManage(actor, scope.project())) {
+            return allowTask(scope, AiResourceScope.EXISTING_BUSINESS_PERMISSION, AiCapabilityEvidence.EXISTING_PERMISSION);
+        }
         GroupRole memberRole = groupMemberRepository.findActiveRoleByGroupIdAndUserId(
                 scope.group().getId(), actor.getId()).orElse(null);
         if (memberRole == GroupRole.LEADER) {
@@ -240,6 +256,13 @@ public class AiResearchCapabilityPermissionAdapter implements AiCapabilityPermis
                 return Evaluation.denied(AiCapabilityDenialReason.RESOURCE_OUT_OF_SCOPE);
             }
         }
+        if (role == AiAssistantSystemRole.STUDENT && projectAccessService.canDecide(actor, project)
+                && !actor.getId().equals(report.getSubmittedById())) {
+            // The project lead makes the final report review; the secretary does not.
+            return allow(AiResourceType.REPORT, report.getId(), group.getLab().getId(), project.getId(),
+                    group.getId(), taskId, AiResourceScope.EXISTING_BUSINESS_PERMISSION,
+                    AiCapabilityEvidence.EXISTING_PERMISSION);
+        }
         if (role == AiAssistantSystemRole.STUDENT) {
             GroupRole memberRole = groupMemberRepository.findActiveRoleByGroupIdAndUserId(group.getId(), actor.getId())
                     .orElse(null);
@@ -263,6 +286,16 @@ public class AiResearchCapabilityPermissionAdapter implements AiCapabilityPermis
             return Evaluation.denied(AiCapabilityDenialReason.NOT_MANAGED_LAB);
         }
         return Evaluation.denied(AiCapabilityDenialReason.ROLE_NOT_ALLOWED);
+    }
+
+    /**
+     * Members may propose tasks to the project lead. Roles that decide or only oversee projects do not propose;
+     * every other registered user holds the base STUDENT role and may.
+     */
+    private static boolean canProposeTasks(User actor) {
+        return actor.hasRole("STUDENT")
+                && !actor.hasRole("ADMIN") && !actor.hasRole("LAB_HEAD") && !actor.hasRole("LAB_MANAGER")
+                && !actor.hasRole("PROJECT_LEAD") && !actor.hasRole("PROJECT_APPROVER");
     }
 
     private ProjectEntity activeProject(Long projectId) {

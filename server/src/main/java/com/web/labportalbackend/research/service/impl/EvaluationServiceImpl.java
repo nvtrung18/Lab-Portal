@@ -9,8 +9,7 @@ import com.web.labportalbackend.admin.audit.enums.AuditModule;
 import com.web.labportalbackend.admin.audit.service.AuditLogService;
 import com.web.labportalbackend.common.exception.InvalidEvaluationScoreException;
 import com.web.labportalbackend.common.exception.ResourceNotFoundException;
-import com.web.labportalbackend.lab.entity.Laboratory;
-import com.web.labportalbackend.lab.repository.LaboratoryRepository;
+import com.web.labportalbackend.research.security.ProjectAccessService;
 import com.web.labportalbackend.research.dto.request.EvaluationRequest;
 import com.web.labportalbackend.research.dto.response.EvaluationResponse;
 import com.web.labportalbackend.research.entity.EvaluationEntity;
@@ -50,7 +49,7 @@ public class EvaluationServiceImpl implements EvaluationService {
     private final ProjectRepository projectRepository;
     private final GroupRepository groupRepository;
     private final GroupMemberRepository groupMemberRepository;
-    private final LaboratoryRepository laboratoryRepository;
+    private final ProjectAccessService projectAccessService;
     private final UserRepository userRepository;
     private final LogService logService;
     private final ResearchLogService researchLogService;
@@ -116,8 +115,7 @@ public class EvaluationServiceImpl implements EvaluationService {
         User currentUser = getCurrentUser();
         ProjectEntity project = findProject(projectId);
 
-        if (currentUser.hasRole("LAB_MANAGER")) {
-            assertManagerOwnsProject(currentUser, project);
+        if (projectAccessService.canManage(currentUser, project)) {
             return evaluationRepository.findByProjectIdAndDeletedFalseAndActiveTrueOrderByCreatedAtDesc(project.getId())
                     .stream()
                     .map(this::toDetailedResponse)
@@ -147,8 +145,7 @@ public class EvaluationServiceImpl implements EvaluationService {
             throw new AccessDeniedException("Research group is not assigned to a project");
         }
         User currentUser = getCurrentUser();
-        if (currentUser.hasRole("LAB_MANAGER")) {
-            assertManagerOwnsProject(currentUser, project);
+        if (projectAccessService.canManage(currentUser, project)) {
             return evaluationRepository.findByGroupIdAndDeletedFalseAndActiveTrueOrderByCreatedAtDesc(groupId)
                     .stream()
                     .map(this::toDetailedResponse)
@@ -175,13 +172,8 @@ public class EvaluationServiceImpl implements EvaluationService {
     }
 
     private void assertManagerOwnsProject(User currentUser, ProjectEntity project) {
-        if (!currentUser.hasRole("LAB_MANAGER")) {
-            throw new AccessDeniedException("Only laboratory managers may evaluate research results");
-        }
-        Laboratory managedLab = laboratoryRepository.findFirstByManagerIdAndDeletedFalse(currentUser.getId())
-                .orElseThrow(() -> new AccessDeniedException("Lab manager is not assigned to any lab"));
-        if (project.getLab() == null || !managedLab.getId().equals(project.getLab().getId())) {
-            throw new AccessDeniedException("Cannot evaluate projects from another lab");
+        if (!projectAccessService.canManage(currentUser, project)) {
+            throw new AccessDeniedException("Only the project lead or secretary may evaluate research results");
         }
     }
 

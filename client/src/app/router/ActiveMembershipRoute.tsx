@@ -2,7 +2,7 @@ import { Navigate, Outlet } from 'react-router-dom';
 
 import { hasActiveMembership } from '../../shared/utils/membership';
 import { useCurrentUser } from '../../modules/user/hooks';
-import { LAB_MANAGER } from '../../shared/constants/roles';
+import { getPermissions } from '../../shared/auth/permissions';
 import { useI18n } from '../../shared/i18n';
 import { LoadingState } from '../../shared/components';
 
@@ -20,11 +20,13 @@ export function ActiveMembershipRoute({ allowLabManager = false }: ActiveMembers
 
   if (isError || !user) return <Navigate to="/vi" replace />;
 
-  if (allowLabManager && user?.roles.map((role) => role.replace(/^ROLE_/, '')).includes(LAB_MANAGER)) {
+  // Facility managers and project leads work without belonging to a project; Members pass below.
+  const permissions = getPermissions(user);
+  if (allowLabManager && (permissions.isFacilityManager || permissions.hasProjectRole)) {
     return <Outlet />;
   }
 
-  if (!hasActiveMembership(user)) {
+  if (!user.member && !hasActiveMembership(user)) {
     return <Navigate to="/vi" replace />;
   }
 

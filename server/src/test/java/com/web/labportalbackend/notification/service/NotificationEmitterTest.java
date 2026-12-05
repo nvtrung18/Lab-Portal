@@ -93,4 +93,30 @@ class NotificationEmitterTest {
 
         verify(notificationRepository, never()).save(org.mockito.ArgumentMatchers.any());
     }
+
+    @Test
+    void emitToActiveRecipients_skipsAnInactiveRecipientAndStillNotifiesTheOthers() {
+        User inactive = new User();
+        inactive.setId(8L);
+        inactive.setActive(false);
+        User active = new User();
+        active.setId(9L);
+        active.setActive(true);
+        active.setDeleted(false);
+        when(userRepository.findById(8L)).thenReturn(Optional.of(inactive));
+        when(userRepository.findById(9L)).thenReturn(Optional.of(active));
+        when(notificationRepository.save(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
+            var saved = invocation.<com.web.labportalbackend.notification.entity.NotificationEntity>getArgument(0);
+            return com.web.labportalbackend.notification.entity.NotificationEntity.builder()
+                    .id(1L).recipient(saved.getRecipient()).eventType(saved.getEventType())
+                    .title(saved.getTitle()).message(saved.getMessage()).targetModule(saved.getTargetModule())
+                    .targetId(saved.getTargetId()).createdAt(Instant.parse("2026-09-02T00:00:00Z")).build();
+        });
+
+        emitter.emitToActiveRecipients(List.of(8L, 9L), NotificationEventType.REPORT_REVIEWED, "Report reviewed",
+                "Your report was reviewed", NotificationTargetModule.REPORT, 5L, null);
+
+        verify(notificationRepository).save(argThat(notification -> notification.getRecipient() == active));
+        verify(notificationRepository, org.mockito.Mockito.times(1)).save(org.mockito.ArgumentMatchers.any());
+    }
 }

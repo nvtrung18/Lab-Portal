@@ -37,7 +37,7 @@ public class TaskCommentServiceImpl implements TaskCommentService {
     public TaskCommentResponse addComment(Long taskId, CreateTaskCommentRequest request) {
         String content = validateAndNormalize(request);
         User author = currentAuthor();
-        if (!author.hasRole("LAB_MANAGER") && !author.hasRole("STUDENT")) {
+        if (!author.hasRole("STUDENT") && !author.hasRole("PROJECT_LEAD") && !author.hasRole("PROJECT_APPROVER")) {
             throw new AccessDeniedException("Authenticated user role cannot create task comments");
         }
 
@@ -52,8 +52,9 @@ public class TaskCommentServiceImpl implements TaskCommentService {
                 .authorId(author.getId())
                 .content(content)
                 .build());
-        String authorRole = author.hasRole("LAB_MANAGER") ? "LAB_MANAGER" : "STUDENT";
-        GroupRole groupRole = author.hasRole("LAB_MANAGER") || task.getGroupId() == null
+        boolean projectManager = taskPermissionHelper.isManagerOfTaskProjectOrLab(author.getId(), task);
+        String authorRole = projectManager ? "PROJECT_MANAGER" : "STUDENT";
+        GroupRole groupRole = projectManager || task.getGroupId() == null
                 ? null
                 : groupMemberRepository.findActiveRoleByGroupIdAndUserId(task.getGroupId(), author.getId())
                         .orElse(null);

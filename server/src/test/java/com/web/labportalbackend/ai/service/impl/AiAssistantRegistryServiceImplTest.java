@@ -51,7 +51,8 @@ class AiAssistantRegistryServiceImplTest {
                 "admin-knowledge", Set.of(AiAssistantToolGroup.ADMIN_READ, AiAssistantToolGroup.ADMIN_DRAFT),
                 "admin-assistant-v1");
         assertProfile(lab, AiAssistantDomain.LAB, true,
-                Set.of(AiAssistantSystemRole.ADMIN, AiAssistantSystemRole.LAB_MANAGER, AiAssistantSystemRole.STUDENT),
+                Set.of(AiAssistantSystemRole.ADMIN, AiAssistantSystemRole.LAB_MANAGER,
+                        AiAssistantSystemRole.FACILITY_MANAGER, AiAssistantSystemRole.STUDENT),
                 "lab", "lab-v1", "lab-knowledge", Set.of(AiAssistantToolGroup.LAB_READ, AiAssistantToolGroup.LAB_DRAFT),
                 "lab-assistant-v1");
         assertProfile(research, AiAssistantDomain.RESEARCH, true,

@@ -67,7 +67,9 @@ public class AiRagRetrievalServiceImpl implements AiRagRetrievalService {
         boolean labKnowledgeAllowed = resource.labId() != null
                 && (membershipRepository.existsByUserIdAndLaboratoryIdAndActiveTrueAndDeletedFalse(
                         actorId, resource.labId())
-                    || selectedRole == AiAssistantSystemRole.LAB_MANAGER
+                    // The admin tier has no bypass for lab-member knowledge; facility staff manage the lab.
+                    || (selectedRole == AiAssistantSystemRole.LAB_MANAGER
+                        || selectedRole == AiAssistantSystemRole.FACILITY_MANAGER)
                         && laboratoryRepository.existsAiContextManagedLab(actorId, resource.labId(), selectedRole.name()));
         List<AiAuthorizedRetrieval.Chunk> chunks = candidates.stream()
                 .filter(candidate -> validMetadata(candidate, profile.domain(), namespace))

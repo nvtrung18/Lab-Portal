@@ -30,6 +30,8 @@ export type GroupStatus = 'ACTIVE' | 'PAUSED' | 'COMPLETED' | 'ARCHIVED';
 
 export type ProjectStatus = 'DRAFT' | 'PLANNED' | 'ONGOING' | 'WAITING_REVIEW' | 'COMPLETED' | 'ARCHIVED' | 'CANCELLED';
 
+export type ProjectApprovalStatus = 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED';
+
 export type ResearchPriority = 'HIGH' | 'MEDIUM' | 'LOW';
 
 export type MilestoneStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'WAITING_REVIEW' | 'COMPLETED' | 'OVERDUE' | 'CANCELLED';
@@ -306,7 +308,14 @@ export interface ResearchProject {
   description?: string | null;
   objective?: string | null;
   status?: ProjectStatus | null;
+  /** Approval workflow state, independent from the lifecycle `status`. */
+  approvalStatus?: ProjectApprovalStatus | null;
+  /** Why Senior Manager rejected the project; the lead must address it before submitting again. */
+  rejectionReason?: string | null;
+  managerId?: number | null;
   managerName?: string | null;
+  secretaryId?: number | null;
+  secretaryName?: string | null;
   createdByName?: string | null;
   priority?: ResearchPriority | null;
   requiredProducts?: string | null;
@@ -315,10 +324,11 @@ export interface ResearchProject {
   endDate?: string | null;
   expectedEndDate?: string | null;
   createdAt?: string | null;
+  /** When the project manager last sent the project for approval. */
+  submittedAt?: string | null;
 }
 
 export interface CreateResearchProjectPayload {
-  labId: number;
   code?: string;
   title: string;
   researchDirection?: string;

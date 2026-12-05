@@ -31,6 +31,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -56,6 +57,12 @@ class TaskMetadataPatchServiceTest {
     @Mock LaboratoryRepository laboratoryRepository;
     @Mock AuditLogService auditLogService;
     @Mock TaskActivityRecorder taskActivityRecorder;
+    // The real rule: the lead or the secretary of the project manages it.
+    @Spy com.web.labportalbackend.research.security.ProjectAccessService projectAccessService =
+            new com.web.labportalbackend.research.security.ProjectAccessService(
+                    mock(com.web.labportalbackend.research.repository.ProjectMemberRepository.class),
+                    mock(GroupMemberRepository.class),
+                    new com.web.labportalbackend.auth.security.SystemAccessService());
     @InjectMocks TaskMetadataPatchService service;
 
     private User manager;
@@ -68,6 +75,7 @@ class TaskMetadataPatchServiceTest {
         manager = user(2L, "manager", "LAB_MANAGER");
         lab = lab(1L);
         project = project(50L, lab);
+        project.setManager(manager);
         task = task(20L, null);
         authenticate(manager);
         lenient().when(userRepository.findByUsername("manager")).thenReturn(Optional.of(manager));

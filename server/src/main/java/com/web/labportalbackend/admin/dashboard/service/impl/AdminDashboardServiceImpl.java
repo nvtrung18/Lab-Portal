@@ -21,6 +21,7 @@ import com.web.labportalbackend.research.enums.ReportStatus;
 import com.web.labportalbackend.research.repository.EvaluationRepository;
 import com.web.labportalbackend.research.repository.GroupRepository;
 import com.web.labportalbackend.research.repository.ProductRepository;
+import com.web.labportalbackend.research.enums.ProjectApprovalStatus;
 import com.web.labportalbackend.research.repository.ProjectRepository;
 import com.web.labportalbackend.research.repository.ReportRepository;
 import lombok.RequiredArgsConstructor;
@@ -79,7 +80,7 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
 
         return new AdminDashboardStatsResponse(
                 getUserStats(),
-                getLabStats(),
+                getProjectStats(),
                 getOperationStats(today),
                 getResearchStats()
         );
@@ -92,17 +93,17 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
                 userRepository.countByStatusAndNotDeleted(UserStatus.SUSPENDED),
                 userRepository.countByStatusAndNotDeleted(UserStatus.PENDING_VERIFICATION),
                 userRepository.countByRoleNameAndNotDeleted("STUDENT"),
-                userRepository.countByRoleNameAndNotDeleted("LAB_MANAGER"),
+                userRepository.countByRoleNameAndNotDeleted("PROJECT_LEAD"),
                 userRepository.countUnassignedManagers()
         );
     }
 
-    private AdminDashboardStatsResponse.LabStats getLabStats() {
-        return new AdminDashboardStatsResponse.LabStats(
-                laboratoryRepository.countNotDeleted(),
-                laboratoryRepository.countByStatusAndNotDeleted(LabStatus.AVAILABLE),
-                laboratoryRepository.countByStatusAndNotDeleted(LabStatus.INACTIVE),
-                laboratoryRepository.countWithoutManager()
+    private AdminDashboardStatsResponse.ProjectStats getProjectStats() {
+        return new AdminDashboardStatsResponse.ProjectStats(
+                projectRepository.countAllActive(),
+                projectRepository.countActiveByApprovalStatus(ProjectApprovalStatus.APPROVED),
+                projectRepository.countActiveByApprovalStatus(ProjectApprovalStatus.PENDING),
+                projectRepository.countActiveByApprovalStatus(ProjectApprovalStatus.REJECTED)
         );
     }
 
@@ -122,7 +123,9 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
 
     private AdminDashboardStatsResponse.ResearchStats getResearchStats() {
         return new AdminDashboardStatsResponse.ResearchStats(
-                projectRepository.countActiveByStatus(ProjectStatus.ONGOING),
+                // An approved project is PLANNED until its lead starts it, then ONGOING: both are "running".
+                projectRepository.countActiveByStatus(ProjectStatus.PLANNED)
+                        + projectRepository.countActiveByStatus(ProjectStatus.ONGOING),
                 groupRepository.countActiveByStatus(GroupStatus.ACTIVE),
                 reportRepository.countActiveByStatusIn(PENDING_MANAGER_REPORT_STATUSES),
                 productRepository.countSubmittedProducts(),

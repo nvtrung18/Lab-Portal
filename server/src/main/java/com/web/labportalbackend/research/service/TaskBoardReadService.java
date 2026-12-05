@@ -49,6 +49,7 @@ public class TaskBoardReadService {
     private final GroupMemberRepository groupMemberRepository;
     private final UserRepository userRepository;
     private final TaskPermissionHelper permissionHelper;
+    private final com.web.labportalbackend.research.security.ProjectAccessService projectAccessService;
 
     @Transactional(readOnly = true)
     public ProjectTaskBoardResponse read(Long projectId, Long groupId, Long assigneeId, TaskStatus status,
@@ -61,7 +62,7 @@ public class TaskBoardReadService {
             throw new AccessDeniedException("Cannot access tasks for this project");
         }
 
-        boolean manager = user.hasRole("LAB_MANAGER");
+        boolean manager = projectAccessService.canManage(user, project);
         List<Long> leaderGroups = manager ? List.of() : groupIds(projectId, user.getId(), GroupRole.LEADER);
         List<Long> memberGroups = manager ? List.of() : groupIds(projectId, user.getId(), GroupRole.MEMBER);
         validateGroupFilter(project, groupId, manager, leaderGroups, memberGroups);
@@ -101,7 +102,7 @@ public class TaskBoardReadService {
             throw new AccessDeniedException("Cannot access tasks for this project");
         }
 
-        boolean manager = user.hasRole("LAB_MANAGER");
+        boolean manager = projectAccessService.canManage(user, project);
         List<Long> leaderGroups = manager ? List.of() : groupIds(projectId, user.getId(), GroupRole.LEADER);
         List<Long> memberGroups = manager ? List.of() : groupIds(projectId, user.getId(), GroupRole.MEMBER);
         validatePagination(page, size);

@@ -3,8 +3,7 @@ package com.web.labportalbackend.research.service.impl;
 import com.web.labportalbackend.auth.entity.User;
 import com.web.labportalbackend.auth.repository.UserRepository;
 import com.web.labportalbackend.common.exception.ResourceNotFoundException;
-import com.web.labportalbackend.lab.entity.Laboratory;
-import com.web.labportalbackend.lab.repository.LaboratoryRepository;
+import com.web.labportalbackend.research.security.ProjectAccessService;
 import com.web.labportalbackend.lab.repository.MembershipRepository;
 import com.web.labportalbackend.research.dto.request.CreateMilestoneRequest;
 import com.web.labportalbackend.research.dto.request.UpdateMilestoneRequest;
@@ -42,8 +41,7 @@ public class MilestoneServiceImpl implements MilestoneService {
     private final MilestoneRepository milestoneRepository;
     private final ProjectRepository projectRepository;
     private final GroupRepository groupRepository;
-    private final LaboratoryRepository laboratoryRepository;
-    private final MembershipRepository membershipRepository;
+    private final ProjectAccessService projectAccessService;
     private final GroupMemberRepository groupMemberRepository;
     private final TaskRepository taskRepository;
     private final ReportRepository reportRepository;
@@ -132,8 +130,7 @@ public class MilestoneServiceImpl implements MilestoneService {
         }
         User currentUser = getCurrentUser();
         GroupRole groupRole;
-        if (currentUser.hasRole("LAB_MANAGER")) {
-            assertManagerOwnsProject(currentUser, project);
+        if (projectAccessService.canManage(currentUser, project)) {
             groupRole = null;
         } else if (currentUser.hasRole("STUDENT")) {
             groupRole = groupMemberRepository.findActiveRoleByGroupIdAndUserId(groupId, currentUser.getId())
@@ -275,10 +272,7 @@ public class MilestoneServiceImpl implements MilestoneService {
 
         User student = userRepository.findById(assignedToStudentId)
                 .orElseThrow(() -> new ResourceNotFoundException("User", assignedToStudentId));
-        boolean activeInLab = membershipRepository.existsByUserIdAndLaboratoryIdAndActiveTrueAndDeletedFalse(
-                assignedToStudentId,
-                project.getLab().getId()
-        );
+        boolean activeInLab = projectAccessService.isMember(student, project);
         boolean activeInProjectGroup = groupMemberRepository.existsActiveMemberByProjectIdAndUserId(
                 project.getId(),
                 assignedToStudentId
@@ -290,8 +284,7 @@ public class MilestoneServiceImpl implements MilestoneService {
     }
 
     private GroupRole assertCanViewMilestones(User currentUser, ProjectEntity project) {
-        if (currentUser.hasRole("LAB_MANAGER")) {
-            assertManagerOwnsProject(currentUser, project);
+        if (projectAccessService.canManage(currentUser, project)) {
             return null;
         }
 
@@ -320,14 +313,8 @@ public class MilestoneServiceImpl implements MilestoneService {
     }
 
     private void assertManagerOwnsProject(User currentUser, ProjectEntity project) {
-        if (!currentUser.hasRole("LAB_MANAGER")) {
-            throw new AccessDeniedException("Only lab managers can manage milestones");
-        }
-
-        Laboratory managedLab = laboratoryRepository.findFirstByManagerIdAndDeletedFalse(currentUser.getId())
-                .orElseThrow(() -> new AccessDeniedException("Lab manager is not assigned to any lab"));
-        if (project.getLab() == null || !managedLab.getId().equals(project.getLab().getId())) {
-            throw new AccessDeniedException("Cannot manage milestones for another lab");
+        if (!projectAccessService.canManage(currentUser, project)) {
+            throw new AccessDeniedException("Only the project lead or secretary can manage milestones");
         }
     }
 

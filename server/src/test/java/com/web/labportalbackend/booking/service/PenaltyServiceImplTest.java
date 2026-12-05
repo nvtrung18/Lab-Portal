@@ -54,7 +54,8 @@ class PenaltyServiceImplTest {
         NotificationEmitter notificationEmitter = mock(NotificationEmitter.class);
         BookingOutboxService bookingOutboxService = mock(BookingOutboxService.class);
         PenaltyServiceImpl service = new PenaltyServiceImpl(penaltyRepository, userRepository, timeSlotRepository,
-                bookingRepository, laboratoryRepository, membershipRepository, notificationEmitter, bookingOutboxService);
+                bookingRepository, laboratoryRepository, membershipRepository, notificationEmitter, bookingOutboxService,
+                com.web.labportalbackend.lab.security.TestFacilityAccess.service());
         ReflectionTestUtils.setField(service, "defaultAmount", BigDecimal.valueOf(50_000));
 
         User manager = mock(User.class);

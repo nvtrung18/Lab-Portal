@@ -20,7 +20,10 @@ public class PortalAccessService {
 
         boolean staff = authentication.getAuthorities().stream()
                 .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority())
-                        || "ROLE_LAB_MANAGER".equals(authority.getAuthority()));
+                        || "ROLE_LAB_MANAGER".equals(authority.getAuthority())
+                        || "ROLE_FACILITY_MANAGER".equals(authority.getAuthority())
+                        || "ROLE_PROJECT_LEAD".equals(authority.getAuthority())
+                        || "ROLE_PROJECT_APPROVER".equals(authority.getAuthority()));
         if (staff) return true;
 
         boolean student = authentication.getAuthorities().stream()

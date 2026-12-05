@@ -2,8 +2,6 @@ package com.web.labportalbackend.research.security;
 
 import com.web.labportalbackend.auth.entity.User;
 import com.web.labportalbackend.auth.repository.UserRepository;
-import com.web.labportalbackend.lab.entity.Laboratory;
-import com.web.labportalbackend.lab.repository.LaboratoryRepository;
 import com.web.labportalbackend.research.entity.GroupEntity;
 import com.web.labportalbackend.research.entity.GroupMemberEntity;
 import com.web.labportalbackend.research.entity.ProjectEntity;
@@ -15,6 +13,10 @@ import com.web.labportalbackend.research.repository.ProjectRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+/**
+ * Task-level permissions. A "manager" of a task is the lead or the secretary of the project that owns it
+ * (see {@link ProjectAccessService}); a leader/member comes from the group membership of the task.
+ */
 @Component
 @RequiredArgsConstructor
 public class TaskPermissionHelper {
@@ -23,58 +25,49 @@ public class TaskPermissionHelper {
     private final ProjectRepository projectRepository;
     private final GroupRepository groupRepository;
     private final GroupMemberRepository groupMemberRepository;
-    private final LaboratoryRepository laboratoryRepository;
+    private final ProjectAccessService projectAccessService;
 
     public boolean canCreateOfficialTask(Long userId, ProjectEntity project) {
-        if (!hasUsableUser(userId) || !isLabManager(userId) || project == null || project.getId() == null
-                || !Boolean.TRUE.equals(project.getActive()) || Boolean.TRUE.equals(project.getDeleted())
-                || project.getLab() == null || project.getLab().getId() == null
-                || !Boolean.TRUE.equals(project.getLab().getActive())
-                || Boolean.TRUE.equals(project.getLab().getDeleted())) {
+        User user = usableUser(userId);
+        if (user == null || !isActiveProjectWithActiveLab(project)) {
             return false;
         }
-        return laboratoryRepository.existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(
-                project.getLab().getId(), userId);
+        return projectAccessService.canManage(user, project);
     }
 
     public boolean canViewProjectBoard(Long userId, ProjectEntity project) {
-        if (!hasUsableUser(userId) || project == null || project.getId() == null
+        User user = usableUser(userId);
+        if (user == null || project == null || project.getId() == null
                 || project.getLab() == null || project.getLab().getId() == null
                 || !Boolean.TRUE.equals(project.getLab().getActive())
                 || Boolean.TRUE.equals(project.getLab().getDeleted())
                 || hasInconsistentProjectGroup(project)) {
             return false;
         }
-        if (isLabManager(userId)) {
-            return laboratoryRepository.findFirstByManagerIdAndDeletedFalse(userId)
-                    .filter(lab -> Boolean.TRUE.equals(lab.getActive()))
-                    .map(Laboratory::getId)
-                    .filter(project.getLab().getId()::equals)
-                    .isPresent();
-        }
-        return !groupMemberRepository.findActiveGroupIdsByProjectIdAndUserIdAndRole(
-                        project.getId(), userId, GroupRole.LEADER).isEmpty()
-                || !groupMemberRepository.findActiveGroupIdsByProjectIdAndUserIdAndRole(
-                        project.getId(), userId, GroupRole.MEMBER).isEmpty();
+        return projectAccessService.canManage(user, project) || isGroupLeaderOrMemberOfProject(userId, project);
     }
 
     /**
-     * AI-context-specific project visibility. The manager branch checks ownership
-     * of this exact active laboratory and never relies on a first-lab lookup.
+     * AI-context-specific project visibility. The manager branch checks the lead or secretary of this exact
+     * active project.
      */
     public boolean canViewProjectContext(Long userId, ProjectEntity project) {
-        if (!hasUsableUser(userId) || project == null || project.getId() == null
-                || !Boolean.TRUE.equals(project.getActive()) || Boolean.TRUE.equals(project.getDeleted())
-                || project.getLab() == null || project.getLab().getId() == null
-                || !Boolean.TRUE.equals(project.getLab().getActive())
-                || Boolean.TRUE.equals(project.getLab().getDeleted())
-                || hasInconsistentProjectGroup(project)) {
+        User user = usableUser(userId);
+        if (user == null || !isActiveProjectWithActiveLab(project) || hasInconsistentProjectGroup(project)) {
             return false;
         }
-        if (isLabManager(userId)) {
-            return laboratoryRepository.existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(
-                    project.getLab().getId(), userId);
-        }
+        return projectAccessService.canManage(user, project) || isGroupLeaderOrMemberOfProject(userId, project);
+    }
+
+    private boolean isActiveProjectWithActiveLab(ProjectEntity project) {
+        return project != null && project.getId() != null
+                && Boolean.TRUE.equals(project.getActive()) && !Boolean.TRUE.equals(project.getDeleted())
+                && project.getLab() != null && project.getLab().getId() != null
+                && Boolean.TRUE.equals(project.getLab().getActive())
+                && !Boolean.TRUE.equals(project.getLab().getDeleted());
+    }
+
+    private boolean isGroupLeaderOrMemberOfProject(Long userId, ProjectEntity project) {
         return !groupMemberRepository.findActiveGroupIdsByProjectIdAndUserIdAndRole(
                         project.getId(), userId, GroupRole.LEADER).isEmpty()
                 || !groupMemberRepository.findActiveGroupIdsByProjectIdAndUserIdAndRole(
@@ -139,96 +132,96 @@ public class TaskPermissionHelper {
         return role == GroupRole.LEADER || role == GroupRole.MEMBER;
     }
 
+    /** True when the user is the lead or the secretary of the project that owns the task. */
     public boolean isManagerOfTaskProjectOrLab(Long userId, TaskEntity task) {
-        if (userId == null || task == null || !isLabManager(userId)) {
+        if (userId == null || task == null) {
+            return false;
+        }
+        User user = userRepository.findById(userId).orElse(null);
+        if (user == null) {
             return false;
         }
 
-        Long projectLabId = null;
+        ProjectEntity project = null;
         boolean invalidScope = false;
         if (task.getProjectId() != null) {
-            ProjectEntity project = projectRepository.findByIdAndDeletedFalseAndActiveTrue(task.getProjectId())
-                    .orElse(null);
-            if (project == null || project.getLab() == null || project.getLab().getId() == null) {
+            project = projectRepository.findByIdAndDeletedFalseAndActiveTrue(task.getProjectId()).orElse(null);
+            if (project == null) {
                 invalidScope = true;
-            } else {
-                projectLabId = project.getLab().getId();
             }
         }
 
-        Long groupLabId = null;
         if (task.getGroupId() != null) {
-            GroupEntity group = groupRepository.findByIdAndDeletedFalseAndActiveTrue(task.getGroupId())
-                    .orElse(null);
-            if (group == null || group.getLab() == null || group.getLab().getId() == null) {
+            GroupEntity group = groupRepository.findByIdAndDeletedFalseAndActiveTrue(task.getGroupId()).orElse(null);
+            if (group == null) {
                 invalidScope = true;
-            } else {
-                groupLabId = group.getLab().getId();
+            } else if (project == null && task.getProjectId() == null) {
+                project = group.getProject();
+                if (project == null) {
+                    invalidScope = true;
+                }
+            } else if (project != null && group.getProject() != null
+                    && !project.getId().equals(group.getProject().getId())) {
+                invalidScope = true;
             }
         }
 
-        if (invalidScope || (task.getProjectId() == null && task.getGroupId() == null)) {
+        if (invalidScope || project == null) {
             return false;
         }
-        if (projectLabId != null && groupLabId != null && !projectLabId.equals(groupLabId)) {
-            return false;
-        }
-        Long targetLabId = projectLabId != null ? projectLabId : groupLabId;
-        return targetLabId != null
-                && laboratoryRepository.existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(targetLabId, userId);
+        return projectAccessService.canManage(user, project);
     }
 
     /**
-     * Resolve current task scope in the fixed project -> group -> laboratory
-     * lock order. The caller already owns task and actor locks and calls the
-     * membership method only after this method returns.
+     * Resolve current task scope in the fixed project -> group lock order. The caller already owns task and
+     * actor locks and calls the membership method only after this method returns.
      */
     public StatusAuthorizationScope resolveStatusAuthorizationScope(TaskEntity task) {
         if (task == null || (task.getProjectId() == null && task.getGroupId() == null)) {
             return StatusAuthorizationScope.invalid();
         }
 
-        Long projectLabId = null;
+        Long projectId = null;
         boolean invalidScope = false;
         if (task.getProjectId() != null) {
             ProjectEntity project = projectRepository.findByIdForStatusAuthorization(task.getProjectId())
                     .orElse(null);
-            if (project == null || project.getLab() == null || project.getLab().getId() == null) {
+            if (project == null) {
                 invalidScope = true;
             } else {
-                projectLabId = project.getLab().getId();
+                projectId = project.getId();
             }
         }
 
-        Long groupLabId = null;
         if (task.getGroupId() != null) {
-            GroupEntity group = groupRepository.findByIdForStatusAuthorization(task.getGroupId())
-                    .orElse(null);
-            if (group == null || group.getLab() == null || group.getLab().getId() == null) {
+            GroupEntity group = groupRepository.findByIdForStatusAuthorization(task.getGroupId()).orElse(null);
+            if (group == null) {
                 invalidScope = true;
-            } else {
-                groupLabId = group.getLab().getId();
+            } else if (projectId == null) {
+                if (group.getProject() == null) {
+                    invalidScope = true;
+                } else {
+                    projectId = group.getProject().getId();
+                }
+            } else if (group.getProject() != null && !projectId.equals(group.getProject().getId())) {
+                invalidScope = true;
             }
         }
 
-        if (invalidScope
-                || (projectLabId != null && groupLabId != null && !projectLabId.equals(groupLabId))) {
+        if (invalidScope || projectId == null) {
             return StatusAuthorizationScope.invalid();
         }
-        Long targetLabId = projectLabId != null ? projectLabId : groupLabId;
-        Laboratory laboratory = laboratoryRepository.findByIdForStatusAuthorization(targetLabId)
-                .orElse(null);
-        if (laboratory == null) {
-            return StatusAuthorizationScope.invalid();
-        }
-        return new StatusAuthorizationScope(true, targetLabId);
+        return new StatusAuthorizationScope(true, projectId);
     }
 
-    public boolean isLaboratoryManagedByForStatusAuthorization(Long laboratoryId, Long userId) {
-        return laboratoryId != null
-                && userId != null
-                && laboratoryRepository
-                        .findManagedByIdForStatusAuthorization(laboratoryId, userId)
+    public boolean isProjectManagedByForStatusAuthorization(Long projectId, Long userId) {
+        if (projectId == null || userId == null) {
+            return false;
+        }
+        User user = userRepository.findById(userId).orElse(null);
+        return user != null
+                && projectRepository.findByIdForStatusAuthorization(projectId)
+                        .filter(project -> projectAccessService.canManage(user, project))
                         .isPresent();
     }
 
@@ -241,7 +234,7 @@ public class TaskPermissionHelper {
                 .orElse(null);
     }
 
-    public record StatusAuthorizationScope(boolean valid, Long laboratoryId) {
+    public record StatusAuthorizationScope(boolean valid, Long projectId) {
         private static StatusAuthorizationScope invalid() {
             return new StatusAuthorizationScope(false, null);
         }
@@ -259,18 +252,18 @@ public class TaskPermissionHelper {
                 .orElse(null);
     }
 
-    private boolean isLabManager(Long userId) {
+    private User usableUser(Long userId) {
+        if (userId == null) {
+            return null;
+        }
         return userRepository.findById(userId)
-                .filter(user -> user.hasRole("LAB_MANAGER"))
-                .isPresent();
+                .filter(user -> Boolean.TRUE.equals(user.getActive()))
+                .filter(user -> !Boolean.TRUE.equals(user.getDeleted()))
+                .orElse(null);
     }
 
     private boolean hasUsableUser(Long userId) {
-        return userId != null
-                && userRepository.findById(userId)
-                        .filter(user -> Boolean.TRUE.equals(user.getActive()))
-                        .filter(user -> !Boolean.TRUE.equals(user.getDeleted()))
-                        .isPresent();
+        return usableUser(userId) != null;
     }
 
     private boolean hasTaskScope(TaskEntity task) {

@@ -27,7 +27,7 @@ public class TaskProposalController {
     private final TaskProposalService taskProposalService;
 
     @GetMapping("/research/task-proposals")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER','STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<TaskProposalPageResponse>> list(
             @RequestParam(required = false) Long projectId,
             @RequestParam(required = false) Long groupId,
@@ -57,7 +57,7 @@ public class TaskProposalController {
     }
 
     @PostMapping("/research/task-proposals/{proposalId}/approve")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER','STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<TaskProposalReviewResponse>> approve(
             @PathVariable Long proposalId
     ) {
@@ -68,7 +68,7 @@ public class TaskProposalController {
     }
 
     @PostMapping("/research/task-proposals/{proposalId}/reject")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER','STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<TaskProposalReviewResponse>> reject(
             @PathVariable Long proposalId,
             @Valid @RequestBody RejectTaskProposalRequest request

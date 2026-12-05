@@ -55,13 +55,13 @@ class OperationalLogControllerTest {
     }
 
     @Test
-    void laboratoryManagerCanRequestFaceLogsForServiceLevelScopeEnforcement() throws Exception {
+    void facilityManagerCanRequestFaceLogsForServiceLevelScopeEnforcement() throws Exception {
         when(operationalLogService.getFaceCheckins(any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new OperationalLogPageResponse<>(List.of(), 0, 20, 0, 0));
 
         mockMvc.perform(get("/api/admin/operational-logs/face-checkins").contextPath("/api")
                         .param("labId", "3")
-                        .with(user("manager").roles("LAB_MANAGER")))
+                        .with(user("manager").roles("FACILITY_MANAGER")))
                 .andExpect(status().isOk());
 
         verify(operationalLogService).getFaceCheckins(

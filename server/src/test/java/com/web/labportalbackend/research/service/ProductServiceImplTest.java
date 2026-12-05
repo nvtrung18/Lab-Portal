@@ -6,7 +6,9 @@ import com.web.labportalbackend.auth.repository.UserRepository;
 import com.web.labportalbackend.admin.audit.service.AuditLogService;
 import com.web.labportalbackend.admin.systemconfig.dto.SystemConfigResponse;
 import com.web.labportalbackend.admin.systemconfig.service.SystemConfigService;
-import com.web.labportalbackend.lab.repository.LaboratoryRepository;
+import com.web.labportalbackend.auth.security.SystemAccessService;
+import com.web.labportalbackend.research.repository.ProjectMemberRepository;
+import com.web.labportalbackend.research.security.ProjectAccessService;
 import com.web.labportalbackend.research.dto.request.SubmitProductRequest;
 import com.web.labportalbackend.research.dto.response.ProductResponse;
 import com.web.labportalbackend.research.entity.GroupEntity;
@@ -26,7 +28,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
@@ -66,9 +67,6 @@ class ProductServiceImplTest {
     private GroupMemberRepository groupMemberRepository;
 
     @Mock
-    private LaboratoryRepository laboratoryRepository;
-
-    @Mock
     private UserRepository userRepository;
 
     @Mock
@@ -83,7 +81,6 @@ class ProductServiceImplTest {
     @Mock
     private AuditLogService auditLogService;
 
-    @InjectMocks
     private ProductServiceImpl productService;
 
     @TempDir
@@ -91,6 +88,20 @@ class ProductServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        productService = new ProductServiceImpl(
+                productRepository,
+                projectRepository,
+                groupRepository,
+                groupMemberRepository,
+                new ProjectAccessService(
+                        org.mockito.Mockito.mock(ProjectMemberRepository.class),
+                        groupMemberRepository,
+                        new SystemAccessService()),
+                userRepository,
+                logService,
+                researchLogService,
+                systemConfigService,
+                auditLogService);
         SystemConfigResponse.UploadConfig uploadConfig = new SystemConfigResponse.UploadConfig(
                 10, 10,
                 List.of("pdf", "doc", "docx"),

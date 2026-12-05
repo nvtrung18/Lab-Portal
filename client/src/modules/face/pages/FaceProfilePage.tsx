@@ -1,9 +1,9 @@
 import axios from 'axios';
-import { Camera, CircleCheck, Shield, Trash2 } from 'lucide-react';
+import { Camera, CircleCheck, ScanFace, Shield, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import { getStoredRole } from '../../../shared/api';
-import { Button, ConfirmDialog, EmptyState, ErrorState, Modal } from '../../../shared/components';
+import { Badge, Button, CameraStage, ConfirmDialog, EmptyState, ErrorState, Modal } from '../../../shared/components';
 import { translate, translateBackendMessage, useI18n } from '../../../shared/i18n';
 import type { Response } from '../../../shared/types';
 import { cameraErrorMessage, openCamera } from '../../../shared/utils';
@@ -368,9 +368,9 @@ export function FaceProfilePage({ embedded = false }: FaceProfilePageProps = {})
           : adjustmentInstruction;
   return (
     <section className={embedded ? 'min-w-0 w-full' : 'mx-auto min-w-0 max-w-5xl'}>
-      <header className="mb-6">
+      <header className="mb-4">
         <p className="flex items-center gap-2 text-sm font-semibold tracking-normal text-slate-500 dark:text-slate-400"><Shield aria-hidden="true" className="h-4 w-4" /> {t('face.profile.badge')}</p>
-        <h1 className="mt-1 text-2xl font-semibold text-slate-950 dark:text-white">{t('face.profile.title')}</h1>
+        {embedded ? <h2 className="mt-1 text-xl font-semibold text-slate-950 dark:text-white">{t('face.profile.title')}</h2> : <h1 className="mt-1 text-2xl font-semibold text-slate-950 dark:text-white">{t('face.profile.title')}</h1>}
       </header>
 
       {isAdmin ? (
@@ -393,16 +393,22 @@ export function FaceProfilePage({ embedded = false }: FaceProfilePageProps = {})
 
       {!isAdmin && currentUser.isLoading ? <div className="h-32 animate-pulse rounded-lg bg-slate-100 dark:bg-slate-800" aria-label={t('face.profile.checkingAccess')} /> : !enabled ? <EmptyState>{isAdmin ? t('face.profile.adminTargetRequired') : t('face.profile.membershipRequired')}</EmptyState> : (
         <div>
-          <section className="min-w-0 rounded-lg border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-5">
-            <h2 className="flex items-center gap-2 text-base font-semibold text-slate-950 dark:text-white"><Camera aria-hidden="true" className="h-5 w-5" /> {t('face.profile.sample')}</h2>
+          <section className="app-surface-elevated min-w-0 rounded-2xl p-4 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="flex min-w-0 items-center gap-3 text-lg font-semibold text-slate-950 dark:text-white">
+                <span className="app-icon-badge flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700 dark:bg-teal-950/50 dark:text-teal-300"><ScanFace aria-hidden="true" className="h-5 w-5" /></span>
+                {t('face.profile.sample')}
+              </h2>
+              {profile.data ? <Badge variant="success">{t(`face.profile.status.${profile.data.status.toLowerCase()}`, profile.data.status)}</Badge> : !profile.isLoading && !profile.isError ? <Badge variant="warning">{t('face.profile.status.missing')}</Badge> : null}
+            </div>
             {profile.isLoading ? <div className="mt-4 h-20 animate-pulse rounded bg-slate-100 dark:bg-slate-800" /> : profile.isError ? <ErrorState className="mt-4" onRetry={() => void profile.refetch()}>{t('face.profile.loadFailed')}</ErrorState> : (
               <div className="mt-4">
-                {profile.data ? <div className="mb-4 break-words rounded-md bg-slate-50 p-3 text-sm text-slate-600 dark:bg-slate-950 dark:text-slate-300"><p>{t('face.profile.status')}: <strong>{t(`face.profile.status.${profile.data.status.toLowerCase()}`, profile.data.status)}</strong></p><p className="mt-1 break-all">{t('face.profile.model')}: {profile.data.embeddingModel}</p></div> : <p className="mb-4 text-sm text-slate-600 dark:text-slate-300">{t('face.profile.notRegistered')}</p>}
+                {profile.data ? <div className="mb-4 break-words rounded-xl bg-slate-50 p-3 text-sm text-slate-600 dark:bg-slate-950 dark:text-slate-300"><p className="break-all">{t('face.profile.model')}: {profile.data.embeddingModel}</p></div> : <p className="mb-4 text-sm text-slate-600 dark:text-slate-300">{t('face.profile.notRegistered')}</p>}
                 {consent.isLoading ? <div className="mb-4 h-28 animate-pulse rounded bg-slate-100 dark:bg-slate-800" aria-label={t('common.loading')} /> : consent.isError ? <ErrorState className="mb-4" onRetry={() => void consent.refetch()}>{t('face.profile.consentLoadFailed')}</ErrorState> : (
-                  <div className={`mb-4 rounded-md border p-4 ${consent.data?.status === 'GRANTED' ? 'border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/40' : 'border-blue-200 bg-blue-50 dark:border-blue-900 dark:bg-blue-950/40'}`}>
+                  <div className={`mb-5 rounded-xl border p-4 ${consent.data?.status === 'GRANTED' ? 'border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/40' : 'border-teal-200 bg-teal-50/70 dark:border-teal-900 dark:bg-teal-950/30'}`}>
                     <div className="flex items-start gap-3">
-                      <Shield aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-blue-700 dark:text-blue-300" />
-                      <div>
+                      <Shield aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-teal-700 dark:text-teal-300" />
+                      <div className="min-w-0">
                         <h3 className="text-sm font-semibold text-slate-950 dark:text-white">{t('face.profile.privacyStatus')}</h3>
                         {consent.data?.status === 'GRANTED' ? (
                           <p className="mt-1 text-sm text-emerald-800 dark:text-emerald-200">{t('face.profile.consentGranted')}</p>
@@ -414,8 +420,8 @@ export function FaceProfilePage({ embedded = false }: FaceProfilePageProps = {})
                               <li>{t('face.profile.consentStorage')}</li>
                               <li>{t('face.profile.consentWithdraw')}</li>
                             </ul>
-                            <label className="mt-3 flex cursor-pointer items-start gap-2 text-sm font-medium text-slate-800 dark:text-slate-100">
-                              <input className="mt-0.5 h-4 w-4 rounded border-slate-300" type="checkbox" checked={privacyAccepted} onChange={(event) => { setPrivacyAccepted(event.target.checked); setLocalError(''); }} />
+                            <label className="mt-4 flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-teal-200 bg-white p-3 text-sm font-medium text-slate-800 dark:border-teal-900 dark:bg-slate-900 dark:text-slate-100">
+                              <input className="mt-0.5 h-5 w-5 shrink-0 accent-teal-600" type="checkbox" checked={privacyAccepted} onChange={(event) => { setPrivacyAccepted(event.target.checked); setLocalError(''); }} />
                               <span>{t('face.profile.consentCheckbox')}</span>
                             </label>
                           </>
@@ -424,8 +430,8 @@ export function FaceProfilePage({ embedded = false }: FaceProfilePageProps = {})
                     </div>
                   </div>
                 )}
+                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                 <Button className="w-full sm:w-auto" type="button" variant={consent.data?.status === 'GRANTED' ? 'outline' : 'success'} disabled={consent.isLoading || consent.isError || (consent.data?.status !== 'GRANTED' && !privacyAccepted)} loading={actions.consent.isPending} loadingText={t('common.loading')} onClick={requestConsentAndOpenCamera}><Camera aria-hidden="true" className="h-4 w-4" /> {consent.data?.status === 'GRANTED' ? t('face.profile.openCamera') : t('face.profile.acceptAndOpenCamera')}</Button>
-                <div className="mt-4 flex flex-wrap gap-2">
                   {profile.data ? <Button aria-label={t('face.profile.remove')} loading={actions.remove.isPending} variant="danger" onClick={() => setPendingConfirmation('REMOVE_PROFILE')}><Trash2 aria-hidden="true" className="h-4 w-4" /> {t('face.profile.remove')}</Button> : null}
                   {consent.data?.status === 'GRANTED' ? <Button type="button" loading={actions.consent.isPending} variant="outline" onClick={() => setPendingConfirmation('WITHDRAW_CONSENT')}>{t('face.profile.withdraw')}</Button> : null}
                 </div>
@@ -442,7 +448,7 @@ export function FaceProfilePage({ embedded = false }: FaceProfilePageProps = {})
         closeOnEscape
         isOpen={cameraDialogOpen}
         onClose={closeCameraDialog}
-        size={faceSaveComplete ? 'lg' : '2xl'}
+        size={faceSaveComplete ? 'md' : 'xl'}
         title={faceSaveComplete ? t('face.profile.modalSavedTitle') : image && !cameraActive ? t('face.profile.modalReviewTitle') : t('face.profile.modalCameraTitle')}
       >
         {faceSaveComplete ? (
@@ -463,15 +469,27 @@ export function FaceProfilePage({ embedded = false }: FaceProfilePageProps = {})
             </div>
           </div>
         ) : (
-          <div className="mx-auto w-full max-w-4xl">
-              <div className="relative aspect-[3/4] overflow-hidden rounded-md border border-slate-300 bg-slate-950 shadow-lg sm:aspect-video">
-                {cameraActive ? <video ref={videoRef} autoPlay muted playsInline aria-label={t('face.profile.liveCamera')} className="h-full w-full -scale-x-100 object-cover" onLoadedMetadata={() => setCameraReady(true)} /> : <div className="flex h-full items-center justify-center text-slate-400"><Camera aria-hidden="true" className="h-16 w-16" /></div>}
-                {cameraActive ? <div aria-hidden="true" className="pointer-events-none absolute inset-x-[18%] inset-y-8 rounded-full border-2 border-dashed border-white/90 shadow-[0_0_0_999px_rgba(15,23,42,0.28)] sm:inset-x-1/4 sm:inset-y-4" /> : null}
-                {countdown !== null ? <div aria-live="assertive" className="absolute inset-0 flex items-center justify-center"><span className="flex h-20 w-20 items-center justify-center rounded-full bg-slate-950/80 text-4xl font-bold text-white">{countdown || '✓'}</span></div> : null}
-                <p aria-live="assertive" className="absolute inset-x-3 bottom-3 rounded bg-slate-950/75 px-3 py-2 text-center text-xs font-medium text-white">{cameraActive ? captureInstruction : t('face.profile.cameraNotReady')}</p>
-                {localError ? <p className="absolute inset-x-3 top-3 rounded bg-red-700/90 px-3 py-2 text-center text-sm font-medium text-white" role="alert">{localError}</p> : null}
-                {cameraActive && cameraReady && allConditionsPassed && capturePhase === 'IDLE' ? <Button className="absolute right-3 top-3" type="button" onClick={captureCamera}>{t('face.profile.captureNow')}</Button> : null}
-              </div>
+          <div className="space-y-4">
+            <CameraStage
+              active={cameraActive}
+              error={localError || undefined}
+              mirrored
+              overlay={(
+                <>
+                  {countdown !== null ? <div aria-live="assertive" className="absolute inset-0 flex items-center justify-center"><span className="flex h-24 w-24 items-center justify-center rounded-full bg-slate-950/80 text-5xl font-bold text-white">{countdown || '✓'}</span></div> : null}
+                  {cameraActive && cameraReady && allConditionsPassed && capturePhase === 'IDLE' ? <Button className="absolute right-3 top-3" type="button" onClick={captureCamera}>{t('face.profile.captureNow')}</Button> : null}
+                </>
+              )}
+              placeholder={<><Camera aria-hidden="true" className="h-14 w-14" /><p className="text-sm">{t('face.profile.cameraNotReady')}</p></>}
+              shape="oval"
+              status={cameraActive ? captureInstruction : t('face.profile.cameraNotReady')}
+              tone={capturePhase !== 'IDLE' ? 'busy' : allConditionsPassed ? 'ready' : 'guide'}
+            >
+              <video ref={videoRef} autoPlay controlsList="nodownload nofullscreen noremoteplayback" disablePictureInPicture muted playsInline aria-label={t('face.profile.liveCamera')} onLoadedMetadata={() => setCameraReady(true)} />
+            </CameraStage>
+            <div className="flex justify-end">
+              <Button disabled={actions.save.isPending || capturePhase !== 'IDLE'} onClick={closeCameraDialog} type="button" variant="secondary">{t('common.cancel')}</Button>
+            </div>
           </div>
         )}
       </Modal>

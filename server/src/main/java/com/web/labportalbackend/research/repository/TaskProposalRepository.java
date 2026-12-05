@@ -46,7 +46,7 @@ public interface TaskProposalRepository extends JpaRepository<TaskProposalEntity
                     WHERE gm.group.id = p.groupId AND gm.user.id = :actorId
                       AND gm.role = com.web.labportalbackend.research.enums.GroupRole.LEADER
                       AND gm.active = true AND gm.deleted = false
-                  ))) OR (:managerAuthorized = true AND projectLab.manager.id = :actorId))
+                  ))) OR (:managerAuthorized = true AND (project.manager.id = :actorId OR project.secretary.id = :actorId)))
               AND (:projectId IS NULL OR p.projectId = :projectId)
               AND (:groupId IS NULL OR p.groupId = :groupId)
               AND (:status IS NULL OR p.status = :status)
@@ -71,7 +71,7 @@ public interface TaskProposalRepository extends JpaRepository<TaskProposalEntity
                     WHERE gm.group.id = p.groupId AND gm.user.id = :actorId
                       AND gm.role = com.web.labportalbackend.research.enums.GroupRole.LEADER
                       AND gm.active = true AND gm.deleted = false
-                  ))) OR (:managerAuthorized = true AND projectLab.manager.id = :actorId))
+                  ))) OR (:managerAuthorized = true AND (project.manager.id = :actorId OR project.secretary.id = :actorId)))
               AND (:projectId IS NULL OR p.projectId = :projectId)
               AND (:groupId IS NULL OR p.groupId = :groupId)
               AND (:status IS NULL OR p.status = :status)

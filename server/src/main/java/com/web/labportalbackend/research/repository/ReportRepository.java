@@ -130,6 +130,23 @@ public interface ReportRepository extends JpaRepository<ReportEntity, Long> {
             @Param("requireLeaderReview") boolean requireLeaderReview
     );
 
+    /** Reports waiting for the final review of the given project lead (only leads decide, never secretaries). */
+    @Query("""
+            SELECT r
+            FROM ReportEntity r
+            JOIN MilestoneEntity m ON m.id = r.milestoneId
+            WHERE m.project.manager.id = :managerId
+              AND (r.status = com.web.labportalbackend.research.enums.ReportStatus.LEADER_REVIEWED
+                   OR (:requireLeaderReview = false AND r.status = com.web.labportalbackend.research.enums.ReportStatus.SUBMITTED))
+              AND r.deleted = false
+              AND r.active = true
+            ORDER BY r.createdAt ASC
+            """)
+    List<ReportEntity> findPendingManagerReviewByManagerId(
+            @Param("managerId") Long managerId,
+            @Param("requireLeaderReview") boolean requireLeaderReview
+    );
+
     boolean existsBySubmissionScopeAndVersionGreaterThan(String submissionScope, Integer version);
 
     @Query("""
@@ -221,6 +238,7 @@ public interface ReportRepository extends JpaRepository<ReportEntity, Long> {
               AND EXISTS (SELECT r.id FROM User roleActor JOIN roleActor.roles r
                           WHERE roleActor.id = :actorId AND r.name = :selectedRoleName)
               AND ((:selectedRoleName = 'LAB_MANAGER' AND l.manager.id = :actorId)
+                   OR (:selectedRoleName = 'STUDENT' AND p.manager.id = :actorId AND r.submittedById <> :actorId)
                    OR (:selectedRoleName = 'STUDENT' AND EXISTS (SELECT gm.id FROM GroupMemberEntity gm
                                                       WHERE gm.group.id = g.id AND gm.user.id = :actorId
                                                         AND gm.active = true AND gm.deleted = false
@@ -251,6 +269,7 @@ public interface ReportRepository extends JpaRepository<ReportEntity, Long> {
               AND EXISTS (SELECT role.id FROM User roleActor JOIN roleActor.roles role
                           WHERE roleActor.id = :actorId AND role.name = :selectedRoleName)
               AND ((:selectedRoleName = 'LAB_MANAGER' AND l.manager.id = :actorId)
+                   OR (:selectedRoleName = 'STUDENT' AND p.manager.id = :actorId AND r.submittedById <> :actorId)
                    OR (:selectedRoleName = 'STUDENT' AND EXISTS (SELECT gm.id FROM GroupMemberEntity gm
                                                       WHERE gm.group.id = g.id AND gm.user.id = :actorId
                                                         AND gm.active = true AND gm.deleted = false

@@ -1,13 +1,16 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import axios from 'axios';
+import { FolderKanban, Mail, Pencil, Phone, ShieldCheck, UserRound } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
+import { Link } from 'react-router-dom';
 import { z } from 'zod';
 
-import { Button, toast } from '../../../shared/components';
+import { roleLabelKey } from '../../../shared/auth/permissions';
+import { Badge, Button, ErrorState, toast } from '../../../shared/components';
 import { translate, translateBackendMessage, useI18n, type Locale } from '../../../shared/i18n';
 import type { Response } from '../../../shared/types';
-import type { UserMembershipResponse } from '../api';
+import { InfoTile, SectionCard } from '../../research/components/DetailKit';
 import { useCurrentUser, useUpdateProfile } from '../hooks';
 import { FaceProfilePage } from '../../face/pages';
 
@@ -42,54 +45,37 @@ function getApiErrorMessage(error: unknown, fallback: string) {
   return fallback;
 }
 
-function getLabName(membership: UserMembershipResponse, locale: Locale) {
-  return membership.labName ?? membership.lab?.name ?? membership.lab?.labName ?? `${translate('lab.shortName', locale)} #${membership.labId ?? membership.lab?.id ?? membership.id ?? ''}`;
+/** Vai trò hiện hành dùng chung bảng nhãn với các trang khác; vai trò cũ giữ nhãn riêng. */
+const CURRENT_ROLES = ['ROOT', 'ADMIN', 'LAB_HEAD', 'PROJECT_APPROVER', 'PROJECT_LEAD', 'FACILITY_MANAGER'];
+/** Người giữ một trong các vai trò này là quản lý: không đăng ký khuôn mặt để check-in. */
+const DUTY_ROLES = [...CURRENT_ROLES, 'LAB_MANAGER'];
+
+function normalizeRole(role: string) {
+  return role.replace(/^ROLE_/, '');
 }
 
 function formatRole(role: string, locale: Locale) {
-  const normalizedRole = role.replace(/^ROLE_/, '');
+  const normalizedRole = normalizeRole(role);
+  if (CURRENT_ROLES.includes(normalizedRole)) return translate(roleLabelKey(normalizedRole), locale);
   return normalizedRole === 'LAB_MANAGER'
     ? translate('layout.managerRole', locale)
     : normalizedRole === 'STUDENT'
       ? translate('layout.studentRole', locale)
-      : normalizedRole === 'ADMIN'
-        ? translate('layout.adminRole', locale)
-        : normalizedRole;
+      : normalizedRole;
 }
+
+const INPUT_CLASS = 'mt-2 block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-950 shadow-sm outline-none transition focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-white';
 
 export function ProfilePage() {
   const { locale, t } = useI18n();
   const { data: profile, isLoading, isError, error } = useCurrentUser();
   const updateProfileMutation = useUpdateProfile();
   const [isEditing, setIsEditing] = useState(false);
-  const [formMessage, setFormMessage] = useState<string | null>(null);
+  const profileSchema = useMemo(() => createProfileSchema(locale), [locale]);
 
   const canEditAvatarUrl = profile ? Object.prototype.hasOwnProperty.call(profile, 'avatarUrl') : false;
   const displayName = profile?.fullName || profile?.username || profile?.email || t('common.user');
-  const activeMemberships = useMemo(
-    () => profile?.memberships?.filter((membership) => membership.status?.toUpperCase() === 'ACTIVE') ?? [],
-    [profile?.memberships],
-  );
-  const managedLab = profile?.managedLab;
-  const managedLabName = managedLab?.name ?? managedLab?.labName ?? null;
-  const managedLabId = managedLab?.id ?? profile?.managedLabId ?? null;
-  const managedLabEntries = useMemo(
-    () => [
-      ...(managedLabName ? [{ key: `managed-${managedLabId ?? managedLabName}`, name: managedLabName, status: t('profile.managing') }] : []),
-      ...activeMemberships
-        .filter((membership) => {
-          const membershipId = membership.labId ?? membership.lab?.id ?? membership.id;
-          return !(managedLabId && membershipId === managedLabId) && getLabName(membership, locale) !== managedLabName;
-        })
-        .map((membership, index) => ({
-          key: `${membership.labId ?? membership.lab?.id ?? membership.id ?? index}-${membership.status}`,
-          name: getLabName(membership, locale),
-          status: t('profile.active'),
-        })),
-    ],
-    [activeMemberships, locale, managedLabId, managedLabName, t],
-  );
-  const profileSchema = useMemo(() => createProfileSchema(locale), [locale]);
+  const projects = profile?.projectMemberships ?? [];
 
   const {
     register,
@@ -118,8 +104,6 @@ export function ProfilePage() {
   }, [profile, reset]);
 
   const onSubmit = async (values: ProfileFormValues) => {
-    setFormMessage(null);
-
     try {
       await updateProfileMutation.mutateAsync({
         fullName: values.fullName.trim(),
@@ -127,204 +111,170 @@ export function ProfilePage() {
         ...(canEditAvatarUrl ? { avatarUrl: values.avatarUrl.trim() || null } : {}),
       });
       setIsEditing(false);
-      setFormMessage(t('profile.updateSuccess'));
       toast.success(t('profile.updateSuccess'));
     } catch (mutationError) {
-      const message = getApiErrorMessage(mutationError, t('profile.updateFailed'));
-      setFormMessage(message);
-      toast.error(message);
+      toast.error(getApiErrorMessage(mutationError, t('profile.updateFailed')));
     }
   };
 
   if (isLoading) {
     return (
-      <section className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-        <div className="h-6 w-40 animate-pulse rounded bg-slate-200" />
-        <div className="mt-6 grid gap-4 sm:grid-cols-2">
-          <div className="h-16 animate-pulse rounded bg-slate-100" />
-          <div className="h-16 animate-pulse rounded bg-slate-100" />
-          <div className="h-16 animate-pulse rounded bg-slate-100" />
-          <div className="h-16 animate-pulse rounded bg-slate-100" />
-        </div>
+      <section aria-busy="true" className="mx-auto max-w-7xl space-y-6">
+        <div className="h-44 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800" />
+        <div className="h-40 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800" />
       </section>
     );
   }
 
   if (isError || !profile) {
     return (
-      <section className="rounded-lg border border-red-200 bg-white p-6 text-sm text-red-700 shadow-sm">
-        {t('profile.loadFailed')} {getApiErrorMessage(error, '')}
-      </section>
+      <ErrorState>{t('profile.loadFailed')} {getApiErrorMessage(error, '')}</ErrorState>
     );
   }
 
-  const isStudent = profile.roles.some((role) => role.replace(/^ROLE_/, '') === 'STUDENT');
+  const roles = profile.roles.map(normalizeRole);
+  const dutyRoles = roles.filter((role) => DUTY_ROLES.includes(role));
+  const isManager = dutyRoles.length > 0;
+  const isAdminUser = roles.some((role) => ['ADMIN', 'ROOT'].includes(role));
+  // STUDENT là vai trò nền của mọi tài khoản; chỉ hiện khi người dùng không giữ vai trò quản lý nào.
+  const shownRoles = isManager ? dutyRoles : roles;
+  const canRegisterFace = roles.includes('STUDENT') && !isManager;
+  const ownProjectBase = roles.includes('PROJECT_APPROVER') ? '/app/my-projects' : '/app/research/projects';
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
-      <section className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-      <div className="flex flex-col gap-4 border-b border-slate-200 pb-6 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
-          {profile.avatarUrl ? (
-            <img
-              alt={displayName}
-              className="h-16 w-16 rounded-full border border-slate-200 object-cover"
-              src={profile.avatarUrl}
-            />
-          ) : (
-            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-slate-900 text-xl font-semibold text-white">
-              {displayName.charAt(0).toUpperCase()}
+    <div className="mx-auto max-w-5xl space-y-6">
+      <header className="app-surface-elevated overflow-hidden rounded-2xl">
+        <div aria-hidden="true" className="h-20 bg-gradient-to-r from-teal-600 via-emerald-500 to-sky-500" />
+        <div className="px-5 pb-5 sm:px-6 sm:pb-6">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:gap-5">
+              <div className="-mt-10 shrink-0">
+                {profile.avatarUrl ? (
+                  <img alt={displayName} className="h-20 w-20 rounded-full border-4 border-white object-cover shadow-md dark:border-slate-900" src={profile.avatarUrl} />
+                ) : (
+                  <div aria-hidden="true" className="flex h-20 w-20 items-center justify-center rounded-full border-4 border-white bg-slate-900 text-3xl font-semibold text-white shadow-md dark:border-slate-900 dark:bg-slate-700">
+                    {displayName.charAt(0).toUpperCase()}
+                  </div>
+                )}
+              </div>
+              <div className="min-w-0 sm:mt-3">
+                <h1 className="break-words text-2xl font-semibold tracking-tight text-slate-950 dark:text-white">{displayName}</h1>
+                <p className="mt-0.5 break-all text-sm text-slate-600 dark:text-slate-300">{profile.email}</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {isManager || isAdminUser
+                    ? shownRoles.map((role) => <Badge key={role} variant="info">{formatRole(role, locale)}</Badge>)
+                    : <Badge variant={profile.member ? 'success' : 'neutral'}>{t(profile.member ? 'role.member' : 'role.guest')}</Badge>}
+                </div>
+              </div>
             </div>
-          )}
-          <div className="min-w-0">
-            <h1 className="break-words text-xl font-semibold text-slate-950 dark:text-white">{displayName}</h1>
-            <p className="mt-1 hidden break-all text-sm text-slate-600 dark:text-slate-300 sm:block">{profile.email}</p>
-            <p className="mt-1 text-xs font-medium tracking-normal text-slate-500 dark:text-slate-400">{profile.roles.map((role) => formatRole(role, locale)).join(', ')}</p>
+            {!isEditing ? (
+              <Button className="w-full sm:mt-3 sm:w-auto" onClick={() => setIsEditing(true)} variant="outline">
+                <Pencil aria-hidden="true" className="h-4 w-4" />{t('profile.edit')}
+              </Button>
+            ) : null}
           </div>
-          <p className="w-full break-all text-sm text-slate-600 dark:text-slate-300 sm:hidden">{profile.email}</p>
         </div>
-
-        {!isEditing ? (
-          <Button
-            onClick={() => {
-              setFormMessage(null);
-              setIsEditing(true);
-            }}
-          >
-            {t('profile.edit')}
-          </Button>
-        ) : null}
-      </div>
-
-      {formMessage ? (
-        <div
-          className={[
-            'mt-5 rounded-md border px-3 py-2 text-sm',
-            updateProfileMutation.isError
-              ? 'border-red-200 bg-red-50 text-red-700'
-              : 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200',
-          ].join(' ')}
-        >
-          {formMessage}
-        </div>
-      ) : null}
+      </header>
 
       {!isEditing ? (
-        <div className="mt-6 space-y-8">
-          <dl className="grid gap-5 sm:grid-cols-2">
-            <div>
-              <dt className="text-sm font-medium text-slate-500">{t('profile.fullName')}</dt>
-              <dd className="mt-1 text-sm text-slate-950 dark:text-slate-100">{profile.fullName}</dd>
-            </div>
-            <div>
-              <dt className="text-sm font-medium text-slate-500">{t('common.email')}</dt>
-              <dd className="mt-1 break-all text-sm text-slate-950 dark:text-slate-100">{profile.email}</dd>
-            </div>
-            <div>
-              <dt className="text-sm font-medium text-slate-500">{t('profile.phone')}</dt>
-              <dd className="mt-1 text-sm text-slate-950 dark:text-slate-100">{profile.phone || t('common.notUpdated')}</dd>
-            </div>
-            <div>
-              <dt className="text-sm font-medium text-slate-500">{t('profile.roles')}</dt>
-              <dd className="mt-1 text-sm text-slate-950 dark:text-slate-100">{profile.roles.map((role) => formatRole(role, locale)).join(', ')}</dd>
-            </div>
+        <SectionCard title={t('profile.infoTitle')}>
+          <dl className="grid gap-3 sm:grid-cols-2">
+            <InfoTile icon={UserRound} label={t('profile.fullName')}>{profile.fullName || t('common.notUpdated')}</InfoTile>
+            <InfoTile icon={Mail} label={t('common.email')}><span className="break-all">{profile.email}</span></InfoTile>
+            <InfoTile icon={Phone} label={t('profile.phone')}>{profile.phone || t('common.notUpdated')}</InfoTile>
+            <InfoTile icon={ShieldCheck} label={t('profile.roles')}>
+              {isManager || isAdminUser ? shownRoles.map((role) => formatRole(role, locale)).join(', ') : t(profile.member ? 'role.member' : 'role.guest')}
+            </InfoTile>
           </dl>
-
-          <div>
-            <h3 className="text-sm font-semibold text-slate-950 dark:text-white">{t('profile.labInfo')}</h3>
-            {managedLabEntries.length ? (
-              <ul className="mt-3 divide-y divide-slate-200 rounded-md border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
-                {managedLabEntries.map((lab) => (
-                  <li
-                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
-                    key={lab.key}
-                  >
-                    <span className="min-w-0 break-words font-medium text-slate-950 dark:text-slate-100">{lab.name}</span>
-                    <span className="rounded-full bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700">
-                      {lab.status}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{t('profile.noLabs')}</p>
-            )}
-          </div>
-        </div>
+        </SectionCard>
       ) : (
-        <form className="mt-6 max-w-xl space-y-5" onSubmit={handleSubmit(onSubmit)}>
-          <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-200" htmlFor="fullName">
-              {t('profile.fullName')}
-            </label>
-            <input
-              id="fullName"
-              className="mt-2 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-950 shadow-sm outline-none transition focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-              disabled={updateProfileMutation.isPending}
-              {...register('fullName')}
-            />
-            {errors.fullName ? <p className="mt-2 text-sm text-red-600">{errors.fullName.message}</p> : null}
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-200" htmlFor="phone">
-              {t('profile.phone')}
-            </label>
-            <input
-              id="phone"
-              className="mt-2 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-950 shadow-sm outline-none transition focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-              disabled={updateProfileMutation.isPending}
-              placeholder="+84901234567"
-              {...register('phone')}
-            />
-            {errors.phone ? <p className="mt-2 text-sm text-red-600">{errors.phone.message}</p> : null}
-          </div>
-
-          {canEditAvatarUrl ? (
+        <SectionCard title={t('profile.editTitle')}>
+          <form className="max-w-xl space-y-5" onSubmit={handleSubmit(onSubmit)}>
             <div>
-              <label className="block text-sm font-medium text-slate-700 dark:text-slate-200" htmlFor="avatarUrl">
-                {t('profile.avatarUrl')}
-              </label>
-              <input
-                id="avatarUrl"
-                className="mt-2 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-950 shadow-sm outline-none transition focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                disabled={updateProfileMutation.isPending}
-                placeholder="https://example.com/avatar.jpg"
-                {...register('avatarUrl')}
-              />
-              {errors.avatarUrl ? <p className="mt-2 text-sm text-red-600">{errors.avatarUrl.message}</p> : null}
+              <label className="block text-sm font-semibold text-slate-700 dark:text-slate-200" htmlFor="fullName">{t('profile.fullName')}</label>
+              <input id="fullName" className={INPUT_CLASS} disabled={updateProfileMutation.isPending} {...register('fullName')} />
+              {errors.fullName ? <p className="mt-2 text-sm text-red-600" role="alert">{errors.fullName.message}</p> : null}
             </div>
-          ) : null}
 
-          <div className="flex flex-wrap gap-3">
-            <Button
-              disabled={updateProfileMutation.isPending || !isDirty}
-              loading={updateProfileMutation.isPending}
-              loadingText={t('profile.saving')}
-              type="submit"
-            >
-              {t('common.save')}
-            </Button>
-            <Button
-              disabled={updateProfileMutation.isPending}
-              variant="outline"
-              onClick={() => {
-                reset({
-                  fullName: profile.fullName ?? '',
-                  phone: profile.phone ?? '',
-                  avatarUrl: profile.avatarUrl ?? '',
-                });
-                setFormMessage(null);
-                setIsEditing(false);
-              }}
-            >
-              {t('common.cancel')}
-            </Button>
-          </div>
-        </form>
+            <div>
+              <label className="block text-sm font-semibold text-slate-700 dark:text-slate-200" htmlFor="phone">{t('profile.phone')}</label>
+              <input id="phone" className={INPUT_CLASS} disabled={updateProfileMutation.isPending} placeholder="+84901234567" {...register('phone')} />
+              {errors.phone ? <p className="mt-2 text-sm text-red-600" role="alert">{errors.phone.message}</p> : null}
+            </div>
+
+            {canEditAvatarUrl ? (
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 dark:text-slate-200" htmlFor="avatarUrl">{t('profile.avatarUrl')}</label>
+                <input id="avatarUrl" className={INPUT_CLASS} disabled={updateProfileMutation.isPending} placeholder="https://example.com/avatar.jpg" {...register('avatarUrl')} />
+                {errors.avatarUrl ? <p className="mt-2 text-sm text-red-600" role="alert">{errors.avatarUrl.message}</p> : null}
+              </div>
+            ) : null}
+
+            <div className="flex flex-wrap justify-end gap-3 border-t border-slate-200 pt-4 dark:border-slate-700">
+              <Button
+                disabled={updateProfileMutation.isPending}
+                variant="secondary"
+                onClick={() => {
+                  reset({
+                    fullName: profile.fullName ?? '',
+                    phone: profile.phone ?? '',
+                    avatarUrl: profile.avatarUrl ?? '',
+                  });
+                  setIsEditing(false);
+                }}
+              >
+                {t('common.cancel')}
+              </Button>
+              <Button
+                disabled={updateProfileMutation.isPending || !isDirty}
+                loading={updateProfileMutation.isPending}
+                loadingText={t('profile.saving')}
+                type="submit"
+              >
+                {t('common.save')}
+              </Button>
+            </div>
+          </form>
+        </SectionCard>
       )}
-      </section>
-      {isStudent ? <FaceProfilePage embedded /> : null}
+
+      {projects.length > 0 || !isAdminUser ? (
+        <SectionCard title={t('profile.projectsTitle')}>
+          {projects.length ? (
+            <ul className="grid gap-3 md:grid-cols-2">
+              {projects.map((project) => {
+                const row = (
+                  <>
+                    <span aria-hidden="true" className="app-icon-badge flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"><FolderKanban className="h-5 w-5" /></span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block break-words font-semibold text-slate-950 dark:text-slate-100">{project.projectTitle}</span>
+                      <span className="mt-1 flex flex-wrap items-center gap-2">
+                        <Badge variant="info">
+                          {t(project.role === 'LEAD' ? 'role.projectLead' : project.role === 'SECRETARY' ? 'research.project.secretary' : 'role.member')}
+                        </Badge>
+                        {!project.approved ? <Badge variant="warning">{t('profile.projectPending')}</Badge> : null}
+                      </span>
+                    </span>
+                  </>
+                );
+                return (
+                  <li className="flex" key={`${project.projectId}-${project.role}`}>
+                    {isAdminUser ? (
+                      <div className="flex min-h-[5.5rem] w-full items-center gap-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700">{row}</div>
+                    ) : (
+                      <Link className="app-action-card flex min-h-[5.5rem] w-full items-center gap-3 p-4" to={`${ownProjectBase}/${project.projectId}`}>{row}</Link>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="text-sm text-slate-600 dark:text-slate-300">{t('profile.noLabs')}</p>
+          )}
+        </SectionCard>
+      ) : null}
+
+      {canRegisterFace ? <FaceProfilePage embedded /> : null}
     </div>
   );
 }

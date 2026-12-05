@@ -204,10 +204,9 @@ public class AiActionSuggestionServiceImpl implements AiActionSuggestionService 
 
     private AiCurrentActor requireManager() {
         AiCurrentActor actor = currentActorProvider.requireCurrentActor();
-        if (!actor.systemRoles().contains(AiAssistantSystemRole.LAB_MANAGER)) {
-            throw new AccessDeniedException("Only lab managers can manage lab shift previews");
-        }
-        return new AiCurrentActor(actor.id(), AiAssistantSystemRole.LAB_MANAGER, actor.systemRoles());
+        AiAssistantSystemRole managerRole = AiAssistantSystemRole.labManagerRole(actor.systemRoles())
+                .orElseThrow(() -> new AccessDeniedException("Only lab managers can manage lab shift previews"));
+        return new AiCurrentActor(actor.id(), managerRole, actor.systemRoles());
     }
 
     private StoredLabShift readStored(AiActionSuggestionEntity suggestion) {

@@ -37,10 +37,14 @@ public interface TimeSlotRepository extends JpaRepository<TimeSlot, Long> {
                           AND u.deleted = false AND u.status = com.web.labportalbackend.common.enums.UserStatus.ACTIVE)
               AND EXISTS (SELECT r.id FROM User roleActor JOIN roleActor.roles r
                           WHERE roleActor.id = :actorId AND r.name = :selectedRoleName)
-              AND ((:managed = true AND l.manager.id = :actorId)
-                   OR (:managed = false AND EXISTS (SELECT m.id FROM Membership m
-                                                    WHERE m.user.id = :actorId AND m.laboratory.id = l.id
-                                                      AND m.active = true AND m.deleted = false)))
+              AND ((:managed = true AND (l.manager.id = :actorId OR :selectedRoleName IN ('FACILITY_MANAGER', 'ADMIN')))
+                   OR (:managed = false AND EXISTS (SELECT p.id FROM ProjectEntity p
+                                                    WHERE p.deleted = false AND p.active = true
+                                                      AND p.approvedAt IS NOT NULL AND p.lab.id = l.id
+                                                      AND (p.manager.id = :actorId OR p.secretary.id = :actorId
+                                                           OR EXISTS (SELECT pm.id FROM ProjectMemberEntity pm
+                                                                      WHERE pm.project.id = p.id AND pm.user.id = :actorId
+                                                                        AND pm.active = true AND pm.deleted = false)))))
             ORDER BY ts.startTime ASC, ts.id ASC
             """)
     List<AiLabContext.Slot> findAiContextAvailableSlots(
@@ -216,12 +220,16 @@ public interface TimeSlotRepository extends JpaRepository<TimeSlot, Long> {
                           AND u.deleted = false AND u.status = com.web.labportalbackend.common.enums.UserStatus.ACTIVE)
               AND EXISTS (SELECT r.id FROM User roleActor JOIN roleActor.roles r
                           WHERE roleActor.id = :actorId AND r.name = :selectedRoleName)
-              AND ((:managed = true AND l.manager.id = :actorId
+              AND ((:managed = true AND (l.manager.id = :actorId OR :selectedRoleName IN ('FACILITY_MANAGER', 'ADMIN'))
                    AND EXISTS (SELECT r.id FROM User roleActor JOIN roleActor.roles r
                                WHERE roleActor.id = :actorId AND r.name = :selectedRoleName))
-                   OR (:managed = false AND EXISTS (SELECT m.id FROM Membership m
-                                                    WHERE m.user.id = :actorId AND m.laboratory.id = l.id
-                                                      AND m.active = true AND m.deleted = false)))
+                   OR (:managed = false AND EXISTS (SELECT p.id FROM ProjectEntity p
+                                                    WHERE p.deleted = false AND p.active = true
+                                                      AND p.approvedAt IS NOT NULL AND p.lab.id = l.id
+                                                      AND (p.manager.id = :actorId OR p.secretary.id = :actorId
+                                                           OR EXISTS (SELECT pm.id FROM ProjectMemberEntity pm
+                                                                      WHERE pm.project.id = p.id AND pm.user.id = :actorId
+                                                                        AND pm.active = true AND pm.deleted = false)))))
               AND (:draft = false OR (ts.status = com.web.labportalbackend.common.enums.TimeSlotStatus.AVAILABLE
                                       AND ts.startTime > :now
                                       AND NOT EXISTS (SELECT b.id FROM Booking b WHERE b.user.id = :actorId
@@ -239,7 +247,7 @@ public interface TimeSlotRepository extends JpaRepository<TimeSlot, Long> {
 
     @Query("""
             SELECT COUNT(ts) FROM TimeSlot ts JOIN ts.lab l
-            WHERE l.id = :labId AND l.manager.id = :actorId AND l.active = true AND l.deleted = false
+            WHERE l.id = :labId AND (l.manager.id = :actorId OR :selectedRoleName IN ('FACILITY_MANAGER', 'ADMIN')) AND l.active = true AND l.deleted = false
               AND ts.active = true AND ts.deleted = false
               AND EXISTS (SELECT u.id FROM User u WHERE u.id = :actorId AND u.active = true
                           AND u.deleted = false AND u.status = com.web.labportalbackend.common.enums.UserStatus.ACTIVE)
@@ -253,7 +261,7 @@ public interface TimeSlotRepository extends JpaRepository<TimeSlot, Long> {
             SELECT new com.web.labportalbackend.ai.context.AiLabContext$Slot(
                 ts.id, ts.startTime, ts.endTime, ts.status)
             FROM TimeSlot ts JOIN ts.lab l
-            WHERE l.id = :labId AND l.manager.id = :actorId
+            WHERE l.id = :labId AND (l.manager.id = :actorId OR :selectedRoleName IN ('FACILITY_MANAGER', 'ADMIN'))
               AND ts.endTime >= :now
               AND ts.active = true AND ts.deleted = false
               AND l.active = true AND l.deleted = false

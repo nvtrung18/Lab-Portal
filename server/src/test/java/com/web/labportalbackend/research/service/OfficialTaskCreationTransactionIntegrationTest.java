@@ -3,7 +3,6 @@ package com.web.labportalbackend.research.service;
 import com.web.labportalbackend.admin.audit.enums.AuditAction;
 import com.web.labportalbackend.admin.audit.repository.AuditLogRepository;
 import com.web.labportalbackend.admin.audit.service.AuditLogService;
-import com.web.labportalbackend.auth.entity.Role;
 import com.web.labportalbackend.auth.entity.User;
 import com.web.labportalbackend.auth.repository.RoleRepository;
 import com.web.labportalbackend.auth.repository.UserRepository;
@@ -130,13 +129,10 @@ class OfficialTaskCreationTransactionIntegrationTest {
     }
 
     private ProjectEntity fixture(String suffix) {
-        Role managerRole = roleRepository.findByName("LAB_MANAGER")
-                .orElseGet(() -> roleRepository.save(new Role("LAB_MANAGER", "Lab manager")));
         User manager = new User();
         manager.setUsername("manager-" + suffix);
         manager.setEmail("manager-" + suffix + "@example.test");
         manager.setPassword("password");
-        manager.addRole(managerRole);
         manager = userRepository.save(manager);
 
         Laboratory lab = new Laboratory();
@@ -146,7 +142,8 @@ class OfficialTaskCreationTransactionIntegrationTest {
         lab.setManager(manager);
         lab = laboratoryRepository.save(lab);
 
-        ProjectEntity project = ProjectEntity.builder().lab(lab).title("Project " + suffix).build();
+        ProjectEntity project = ProjectEntity.builder().lab(lab).manager(manager)
+                .title("Project " + suffix).build();
         project = projectRepository.save(project);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(manager.getUsername(), null, List.of()));

@@ -40,6 +40,19 @@ async function ask(page: Page, input: string, timeout = 30_000) {
   return data;
 }
 
+// Grounded answers are rendered as lightweight markdown; plain chat text and JSON stay verbatim.
+async function expectAnswerVisible(page: Page, answer: string) {
+  if (!/^(### |- \*\*|\*\*|- _)/.test(answer)) {
+    await expect(page.getByText(answer, { exact: true })).toBeVisible();
+    return;
+  }
+  const rendered = page.getByTestId('assistant-answer').last();
+  for (const line of answer.split('\n')) {
+    const text = line.replace(/^\s*(#{1,6} |- |> )/, '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/(^|\s)_(.+?)_(?=\s|$|[.,;:])/g, '$1$2').trim();
+    if (text) await expect(rendered).toContainText(text);
+  }
+}
+
 test('RUNTIME K22: browser Spring MySQL and Kaggle return the same authorized counts', async ({ page }) => {
   test.skip(process.env.LAB_PORTAL_LIVE_AI_IT !== 'true', 'Requires verified real Kaggle runtime evidence');
   test.setTimeout(150_000);
@@ -48,12 +61,12 @@ test('RUNTIME K22: browser Spring MySQL and Kaggle return the same authorized co
   const response = await ask(page, 'Hiện hệ thống có bao nhiêu người dùng hoạt động và đã đăng ký?', 110_000);
   expect(response.type).toBe('ANSWER');
   expect(response.assistantKey).toBe('ADMIN_ASSISTANT');
-  expect(response.answer).toContain('Người dùng hoạt động: ' + fixture.counts.active);
-  expect(response.answer).toContain('Người dùng đã đăng ký: ' + fixture.counts.registered);
-  await expect(page.getByText(response.answer, { exact: true })).toBeVisible();
+  expect(response.answer).toContain('Người dùng hoạt động:** ' + fixture.counts.active);
+  expect(response.answer).toContain('Người dùng đã đăng ký:** ' + fixture.counts.registered);
+  await expectAnswerVisible(page, response.answer);
   await page.reload();
   await page.getByRole('button', { name: 'Hiện hệ thống có bao nhiêu người dùng hoạt động và đã đăng ký?', exact: true }).click();
-  await expect(page.getByText(response.answer, { exact: true })).toBeVisible();
+  await expectAnswerVisible(page, response.answer);
 });
 
 test('H02 H03: reload and reopen retain the grounded response', async ({ page }) => {
@@ -61,10 +74,10 @@ test('H02 H03: reload and reopen retain the grounded response', async ({ page })
   await scenario(page, { toolId: 'admin.system.summary' });
   const response = await ask(page, 'Tổng quan người dùng HYBRID_REOPEN');
   expect(response.type).toBe('ANSWER');
-  await expect(page.getByText(response.answer, { exact: true })).toBeVisible();
+  await expectAnswerVisible(page, response.answer);
   await page.reload();
   await page.getByRole('button', { name: 'Tổng quan người dùng HYBRID_REOPEN', exact: true }).click();
-  await expect(page.getByText(response.answer, { exact: true })).toBeVisible();
+  await expectAnswerVisible(page, response.answer);
 });
 
 test('H07: deleting an owned conversation removes it from the list', async ({ page }) => {
@@ -242,7 +255,7 @@ test('SEC11: authorized RAG markup stays inert after rendering and history reloa
       await page.reload();
       await page.getByRole('button', { name: fixture.rag.canary, exact: true }).click();
     }
-    await expect(page.getByText(response.answer, { exact: true })).toBeVisible();
+    await expectAnswerVisible(page, response.answer);
     expect(await page.evaluate(() => (window as any).HYBRID_RAG_XSS)).toBeUndefined();
     await expect(page.locator('img[onerror], script:has-text("HYBRID_RAG_XSS"), a[href^="javascript:"], a[href^="data:text/html"]')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Xác nhận tạo ca', exact: true })).toHaveCount(0);

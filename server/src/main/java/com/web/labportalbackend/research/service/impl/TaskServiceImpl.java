@@ -10,8 +10,7 @@ import com.web.labportalbackend.common.exception.ResourceNotFoundException;
 import com.web.labportalbackend.notification.enums.NotificationEventType;
 import com.web.labportalbackend.notification.enums.NotificationTargetModule;
 import com.web.labportalbackend.notification.service.NotificationEmitter;
-import com.web.labportalbackend.lab.entity.Laboratory;
-import com.web.labportalbackend.lab.repository.LaboratoryRepository;
+import com.web.labportalbackend.research.security.ProjectAccessService;
 import com.web.labportalbackend.research.dto.request.AssignTaskRequest;
 import com.web.labportalbackend.research.dto.request.CreateResearchTaskRequest;
 import com.web.labportalbackend.research.dto.request.CreateTaskRequest;
@@ -77,7 +76,7 @@ public class TaskServiceImpl implements TaskService {
     private final ReportRepository reportRepository;
     private final GroupRepository groupRepository;
     private final GroupMemberRepository groupMemberRepository;
-    private final LaboratoryRepository laboratoryRepository;
+    private final ProjectAccessService projectAccessService;
     private final UserRepository userRepository;
     private final SystemConfigService systemConfigService;
     private final ProjectRepository projectRepository;
@@ -96,10 +95,9 @@ public class TaskServiceImpl implements TaskService {
 
         User currentUser = getCurrentUser();
         ProjectEntity project = milestone.getProject();
-        if (!currentUser.hasRole("LAB_MANAGER")) {
-            throw new AccessDeniedException("Only lab managers can create tasks");
+        if (!projectAccessService.canManage(currentUser, project)) {
+            throw new AccessDeniedException("Only the project lead or secretary can create tasks");
         }
-        assertManagerCanAccessProject(currentUser, project);
 
         if (request.getAssignedToStudentId() == null) {
             throw new IllegalArgumentException("Assigned student ID is required");
@@ -146,9 +144,6 @@ public class TaskServiceImpl implements TaskService {
     @Transactional
     public TaskResponse createResearchTask(CreateResearchTaskRequest request) {
         User currentUser = getUsableCurrentUser();
-        if (!currentUser.hasRole("LAB_MANAGER")) {
-            throw new AccessDeniedException("Only lab managers can create official tasks");
-        }
 
         ProjectEntity project = projectRepository.findByIdAndDeletedFalseAndActiveTrue(request.getProjectId())
                 .orElseThrow(() -> new ResourceNotFoundException("Project", request.getProjectId()));
@@ -300,7 +295,11 @@ public class TaskServiceImpl implements TaskService {
         User currentUser = getCurrentUser();
         assertCanViewTasks(currentUser, milestone);
 
-        List<TaskEntity> visibleTasks = currentUser.hasRole("STUDENT")
+        // The lead and the secretary see every task of the milestone. Every account carries the STUDENT role, so a
+        // manager must be ruled out before the member-only filter looks up a group role they do not have.
+        boolean manager = projectAccessService.canManage(currentUser, milestone.getProject());
+        List<TaskEntity> visibleTasks = !manager
+                && currentUser.hasRole("STUDENT")
                 && resolveStudentProjectRole(currentUser, milestone.getProject().getId()) == GroupRole.MEMBER
                 ? taskRepository.findByMilestoneIdAndAssigneeIdAndDeletedFalseAndActiveTrueOrderByDeadlineAscCreatedAtAsc(
                         milestoneId,
@@ -321,8 +320,7 @@ public class TaskServiceImpl implements TaskService {
                 .orElseThrow(() -> new ResourceNotFoundException("Research group", groupId));
         User currentUser = getCurrentUser();
         Long projectId = group.getProject() == null ? null : group.getProject().getId();
-        if (currentUser.hasRole("LAB_MANAGER")) {
-            assertManagerCanAccessGroup(currentUser, group);
+        if (group.getProject() != null && projectAccessService.canManage(currentUser, group.getProject())) {
             return taskRepository.findBoardTasksByGroupId(groupId).stream()
                     .map(task -> TaskMapper.toResponse(task, projectId))
                     .toList();
@@ -405,7 +403,7 @@ public class TaskServiceImpl implements TaskService {
             return TaskMapper.toResponse(task, milestone.getProject().getId());
         }
 
-        Map<TaskStatus, Set<TaskStatus>> allowedTransitions = currentUser.hasRole("LAB_MANAGER")
+        Map<TaskStatus, Set<TaskStatus>> allowedTransitions = projectAccessService.canManage(currentUser, milestone.getProject())
                 ? MANAGER_STATUS_TRANSITIONS
                 : STUDENT_STATUS_TRANSITIONS;
         if (!allowedTransitions.getOrDefault(currentStatus, Set.of()).contains(requestedStatus)) {
@@ -440,7 +438,7 @@ public class TaskServiceImpl implements TaskService {
     }
 
     private void assertCanUpdateTaskStatus(User currentUser, TaskEntity task) {
-        if (currentUser.hasRole("LAB_MANAGER")) {
+        if (taskPermissionHelper.isManagerOfTaskProjectOrLab(currentUser.getId(), task)) {
             return;
         }
 
@@ -476,8 +474,7 @@ public class TaskServiceImpl implements TaskService {
     }
 
     private void assertCanViewTasks(User currentUser, MilestoneEntity milestone) {
-        if (currentUser.hasRole("LAB_MANAGER")) {
-            assertManagerCanAccessProject(currentUser, milestone.getProject());
+        if (projectAccessService.canManage(currentUser, milestone.getProject())) {
             return;
         }
 
@@ -487,14 +484,6 @@ public class TaskServiceImpl implements TaskService {
         }
 
         throw new AccessDeniedException("Cannot access tasks for this milestone");
-    }
-
-    private void assertManagerCanAccessProject(User currentUser, com.web.labportalbackend.research.entity.ProjectEntity project) {
-        Laboratory managedLab = laboratoryRepository.findFirstByManagerIdAndDeletedFalse(currentUser.getId())
-                .orElseThrow(() -> new AccessDeniedException("Lab manager is not assigned to any lab"));
-        if (project.getLab() == null || !managedLab.getId().equals(project.getLab().getId())) {
-            throw new AccessDeniedException("Cannot access tasks from another lab");
-        }
     }
 
     private GroupRole resolveStudentProjectRole(User currentUser, Long projectId) {
@@ -520,14 +509,6 @@ public class TaskServiceImpl implements TaskService {
             throw new AccessDeniedException("Authenticated user is inactive or deleted");
         }
         return user;
-    }
-
-    private void assertManagerCanAccessGroup(User currentUser, GroupEntity group) {
-        Laboratory managedLab = laboratoryRepository.findFirstByManagerIdAndDeletedFalse(currentUser.getId())
-                .orElseThrow(() -> new AccessDeniedException("Lab manager is not assigned to any lab"));
-        if (group.getLab() == null || !managedLab.getId().equals(group.getLab().getId())) {
-            throw new AccessDeniedException("Cannot access tasks from another lab");
-        }
     }
 
     private boolean isMemberOfGroup(Long userId, Long groupId) {

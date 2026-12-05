@@ -1,13 +1,24 @@
-import { useMemo } from 'react';
 import axios from 'axios';
+import {
+  AlarmClock,
+  FileCheck2,
+  FileText,
+  Flag,
+  ListChecks,
+  Package,
+  Star,
+  UsersRound,
+  type LucideIcon,
+} from 'lucide-react';
+import { useMemo } from 'react';
 
-import { EmptyState, ErrorState, LoadingState } from '../../../shared/components';
+import { EmptyState, ErrorState } from '../../../shared/components';
 import { useI18n } from '../../../shared/i18n';
 import type { UserProfileResponse } from '../../user/api/user.api';
 import { useProjectDashboardStats, useResearchLogs, useProductsByProject } from '../hooks';
 import type { DashboardStats, ResearchProductStatus, ResearchProductType } from '../types';
 import { getMilestoneStatusLabel } from '../adapters/dashboardAdapter';
-import { StatCard } from './StatCard';
+import { Avatar, MetricCard, ProgressBar, SectionCard } from './DetailKit';
 import { TaskProgressChart } from './TaskProgressChart';
 import { getStatusClass } from '../utils';
 
@@ -18,10 +29,16 @@ interface DashboardPageProps {
   groupRole?: string | null;
 }
 
+type MetricTone = 'teal' | 'amber' | 'rose' | 'indigo' | 'emerald' | 'slate';
+
 type StatCardModel = {
   title: string;
   value: number | string;
   suffix?: string;
+  icon: LucideIcon;
+  tone: MetricTone;
+  attention?: boolean;
+  progress?: number;
 };
 
 const MAX_VISIBLE_MILESTONES = 20;
@@ -70,14 +87,11 @@ export function DashboardPage({ projectId, role, groupRole }: DashboardPageProps
 
   if (isStatsLoading) {
     return (
-      <section className="space-y-5">
+      <section aria-busy="true" className="space-y-5">
         <DashboardHeader scopeLabel={scopeLabel} t={t} />
-        <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-          <LoadingState />
-        </div>
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {Array.from({ length: 8 }).map((_, index) => (
-            <StatCard key={index} title={t('common.loading')} value="0" loading />
+            <div className="h-32 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800" key={index} />
           ))}
         </div>
       </section>
@@ -110,129 +124,131 @@ export function DashboardPage({ projectId, role, groupRole }: DashboardPageProps
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {cards.map((card) => (
-          <StatCard
+          <MetricCard
+            attention={card.attention}
+            icon={card.icon}
             key={card.title}
-            title={card.title}
-            value={card.value}
+            label={card.title}
+            progress={card.progress}
             suffix={card.suffix}
+            tone={card.tone}
+            value={card.value}
           />
         ))}
       </div>
 
-      <div className="grid gap-5">
-        <section className="min-w-0 rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-          <h3 className="text-base font-semibold text-slate-950">{t('research.dashboard.taskProgress')}</h3>
+      <div className="grid items-start gap-5 xl:grid-cols-2">
+        <SectionCard title={t('research.dashboard.taskProgress')}>
           <TaskProgressChart taskProgress={taskChartData} />
-        </section>
-      </div>
+        </SectionCard>
 
-      <div className="grid gap-5 xl:grid-cols-2">
-        <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-          <h3 className="text-base font-semibold text-slate-950">{t('research.dashboard.milestones')}</h3>
+        <SectionCard title={t('research.dashboard.milestones')}>
           {!milestoneProgressData.length ? (
-            <p className="mt-4 text-sm text-slate-600">{t('research.dashboard.noMilestones')}</p>
+            <p className="text-sm text-slate-600 dark:text-slate-300">{t('research.dashboard.noMilestones')}</p>
           ) : (
-            <div className="mt-4 space-y-4">
+            <div className="space-y-4">
               {visibleMilestones.map((milestone) => (
                 <div key={milestone.milestoneId || milestone.title}>
                   <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-                    <span className="min-w-0 break-words font-medium text-slate-800">{milestone.title || t('research.dashboard.unnamedMilestone')}</span>
-                    <span className="text-slate-500">{getMilestoneStatusLabel(milestone.status, locale)}</span>
+                    <span className="min-w-0 break-words font-medium text-slate-800 dark:text-slate-100">{milestone.title || t('research.dashboard.unnamedMilestone')}</span>
+                    <span className="text-slate-500 dark:text-slate-400">{getMilestoneStatusLabel(milestone.status, locale)}</span>
                   </div>
-                  <ProgressBar value={milestone.progressPercent} className="mt-2" />
+                  <ProgressBar className="mt-2" value={milestone.progressPercent} />
                 </div>
               ))}
               {hiddenMilestoneCount ? (
-                <p className="text-xs text-slate-500">{t('research.dashboard.moreMilestones', undefined, { count: hiddenMilestoneCount })}</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">{t('research.dashboard.moreMilestones', undefined, { count: hiddenMilestoneCount })}</p>
               ) : null}
             </div>
           )}
-        </section>
+        </SectionCard>
+      </div>
 
-        {statsForProject.scope !== 'ME' ? (
-          <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-            <h3 className="text-base font-semibold text-slate-950">{t('research.dashboard.groupProgress')}</h3>
-            {!groupProgressData.length ? (
-              <p className="mt-4 text-sm text-slate-600">{t('research.dashboard.noGroupData')}</p>
-            ) : (
-              <div className="mt-4 space-y-4">
+      {statsForProject.scope !== 'ME' ? (
+        <SectionCard title={t('research.dashboard.groupProgress')}>
+          {!groupProgressData.length ? (
+            <p className="text-sm text-slate-600 dark:text-slate-300">{t('research.dashboard.noGroupData')}</p>
+          ) : (
+            <div className="space-y-4">
+              <div className="grid gap-4 lg:grid-cols-2">
                 {visibleGroups.map((group) => (
-                  <div key={group.groupId || group.groupName} className="rounded-md border border-slate-200 p-4">
-                    <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-                      <h4 className="break-words font-semibold text-slate-950">{group.groupName || t('research.dashboard.unnamedGroup')}</h4>
-                      <span className="text-sm text-slate-500">{t('research.dashboard.memberCount', undefined, { count: group.memberCount })}</span>
+                  <article className="min-w-0 rounded-xl border border-slate-200 p-4 dark:border-slate-700" key={group.groupId || group.groupName}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="min-w-0 break-words font-semibold text-slate-950 dark:text-white">{group.groupName || t('research.dashboard.unnamedGroup')}</h4>
+                      <span className="text-sm text-slate-500 dark:text-slate-400">{t('research.dashboard.memberCount', undefined, { count: group.memberCount })}</span>
                     </div>
-                    <ProgressBar value={group.taskCompletionRate} className="mt-3" />
-                    <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-3">
+                    <div className="mt-3 flex items-center gap-3">
+                      <ProgressBar className="flex-1" value={group.taskCompletionRate} />
+                      <span className="w-10 text-right text-sm font-semibold tabular-nums text-slate-700 dark:text-slate-200">{Math.round(safeNumber(group.taskCompletionRate))}%</span>
+                    </div>
+                    <dl className="mt-4 grid grid-cols-3 gap-3 text-sm">
                       <Metric label={t('research.report.submitted')} value={group.reportCount} />
                       <Metric label={t('research.product.title')} value={group.productCount} />
                       <Metric label={t('adminDashboard.averageScore')} value={formatScore(group.averageEvaluationScore, t)} />
                     </dl>
-                  </div>
+                  </article>
                 ))}
-                {hiddenGroupCount ? (
-                  <p className="text-xs text-slate-500">{t('research.dashboard.moreGroups', undefined, { count: hiddenGroupCount })}</p>
-                ) : null}
               </div>
-            )}
-          </section>
-        ) : null}
-      </div>
+              {hiddenGroupCount ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400">{t('research.dashboard.moreGroups', undefined, { count: hiddenGroupCount })}</p>
+              ) : null}
+            </div>
+          )}
+        </SectionCard>
+      ) : null}
 
-      <div className="grid gap-5 xl:grid-cols-2">
-        <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-          <h3 className="text-base font-semibold text-slate-950">{t('research.dashboard.recentLogs')}</h3>
+      <div className="grid items-start gap-5 xl:grid-cols-2">
+        <SectionCard title={t('research.dashboard.recentLogs')}>
           {!recentLogs.length ? (
-            <p className="mt-4 text-sm text-slate-600">{t('research.dashboard.noLogs')}</p>
+            <p className="text-sm text-slate-600 dark:text-slate-300">{t('research.dashboard.noLogs')}</p>
           ) : (
-            <div className="mt-4 space-y-4">
+            <ul className="space-y-4">
               {recentLogs.map((log) => (
-                <div key={log.id} className="relative pl-5 border-l-2 border-slate-100 pb-2 last:pb-0">
-                  <span className="absolute -left-1.5 top-1.5 h-3 w-3 rounded-full border-2 border-white bg-slate-900" />
-                  <div className="text-sm">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <span className="min-w-0 break-words font-semibold text-slate-800">{log.authorName || t('research.role.member')}</span>
-                      <span className="text-xs text-slate-500">
+                <li className="flex gap-3" key={log.id}>
+                  <Avatar name={log.authorName || t('research.role.member')} size="sm" />
+                  <div className="min-w-0 flex-1 text-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-x-3">
+                      <span className="min-w-0 break-words font-semibold text-slate-900 dark:text-slate-100">{log.authorName || t('research.role.member')}</span>
+                      <span className="text-xs text-slate-500 dark:text-slate-400">
                         {log.workDate ? new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'vi-VN').format(new Date(log.workDate)) : ''}
                       </span>
                     </div>
-                    <p className="mt-1 break-words text-slate-600 line-clamp-2">{log.content}</p>
-                    {log.taskTitle && (
-                      <span className="mt-1.5 inline-block rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
+                    <p className="mt-1 line-clamp-2 break-words text-slate-600 dark:text-slate-300">{log.content}</p>
+                    {log.taskTitle ? (
+                      <span className="mt-1.5 inline-block rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                         {t('research.dashboard.taskPrefix', undefined, { name: log.taskTitle })}
                       </span>
-                    )}
+                    ) : null}
                   </div>
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
-        </section>
+        </SectionCard>
 
-        <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-          <h3 className="text-base font-semibold text-slate-950">{t('research.dashboard.recentProducts')}</h3>
+        <SectionCard title={t('research.dashboard.recentProducts')}>
           {!recentProducts.length ? (
-            <p className="mt-4 text-sm text-slate-600">{t('research.dashboard.noProducts')}</p>
+            <p className="text-sm text-slate-600 dark:text-slate-300">{t('research.dashboard.noProducts')}</p>
           ) : (
-            <div className="mt-4 space-y-4">
+            <ul className="space-y-3">
               {recentProducts.map((product) => (
-                <div key={product.id} className="flex flex-wrap items-start justify-between gap-4 rounded-md border border-slate-100 p-3 hover:bg-slate-50">
+                <li className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700" key={product.id}>
                   <div className="min-w-0">
-                    <h4 className="break-words text-sm font-semibold text-slate-800">{product.title}</h4>
-                    <div className="mt-1 flex flex-wrap gap-2 text-xs text-slate-500">
-                      <span>{t('research.dashboard.submittedBy', undefined, { name: product.submittedByName || t('common.notUpdated') })}</span>
-                      <span>•</span>
-                      <span>{t('research.dashboard.productType', undefined, { type: getProductTypeLabel(product.productType, t) })}</span>
-                    </div>
+                    <h4 className="break-words text-sm font-semibold text-slate-900 dark:text-slate-100">{product.title}</h4>
+                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                      {t('research.dashboard.submittedBy', undefined, { name: product.submittedByName || t('common.notUpdated') })}
+                      {' · '}
+                      {t('research.dashboard.productType', undefined, { type: getProductTypeLabel(product.productType, t) })}
+                    </p>
                   </div>
                   <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ${getStatusClass(product.status)}`}>
                     {getProductStatusLabel(product.status, t)}
                   </span>
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
-        </section>
+        </SectionCard>
       </div>
     </section>
   );
@@ -240,13 +256,11 @@ export function DashboardPage({ projectId, role, groupRole }: DashboardPageProps
 
 function DashboardHeader({ scopeLabel, t }: { scopeLabel: string; t: ReturnType<typeof useI18n>['t'] }) {
   return (
-    <div>
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <h2 className="text-xl font-semibold text-slate-950">{t('research.dashboard.title')}</h2>
-        <span className="w-fit rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-700">
-          {scopeLabel}
-        </span>
-      </div>
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <h2 className="text-xl font-semibold text-slate-950 dark:text-white">{t('research.dashboard.title')}</h2>
+      <span className="w-fit rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+        {scopeLabel}
+      </span>
     </div>
   );
 }
@@ -256,39 +270,58 @@ function buildStatCards(stats: DashboardStats | undefined, t: ReturnType<typeof 
     return [];
   }
 
+  const mine = stats.scope === 'ME';
   return [
     {
       title: stats.scope === 'PROJECT' ? t('research.dashboard.member') : stats.scope === 'GROUP' ? t('research.dashboard.groupMembers') : t('research.dashboard.personal'),
       value: stats.cards.memberCount,
+      icon: UsersRound,
+      tone: 'teal',
     },
     {
-      title: stats.scope === 'ME' ? t('research.dashboard.myTasks') : t('research.dashboard.taskProgressCard'),
+      title: mine ? t('research.dashboard.myTasks') : t('research.dashboard.taskProgressCard'),
       value: formatNumber(stats.cards.taskCompletionRate),
       suffix: '%',
+      icon: ListChecks,
+      tone: 'emerald',
+      progress: stats.cards.taskCompletionRate,
     },
     {
-      title: stats.scope === 'ME' ? t('research.dashboard.myOverdueTasks') : t('research.dashboard.overdueTasks'),
+      title: mine ? t('research.dashboard.myOverdueTasks') : t('research.dashboard.overdueTasks'),
       value: stats.cards.overdueTaskCount,
+      icon: AlarmClock,
+      tone: 'rose',
+      attention: stats.cards.overdueTaskCount > 0,
     },
     {
-      title: stats.scope === 'ME' ? t('research.dashboard.myReports') : t('research.dashboard.submittedReports'),
+      title: mine ? t('research.dashboard.myReports') : t('research.dashboard.submittedReports'),
       value: stats.cards.reportCount,
+      icon: FileText,
+      tone: 'indigo',
     },
     {
-      title: stats.scope === 'ME' ? t('research.dashboard.myApprovedReports') : t('research.dashboard.approvedReports'),
+      title: mine ? t('research.dashboard.myApprovedReports') : t('research.dashboard.approvedReports'),
       value: stats.cards.approvedReportCount,
+      icon: FileCheck2,
+      tone: 'emerald',
     },
     {
-      title: stats.scope === 'ME' ? t('research.dashboard.myProducts') : t('research.dashboard.products'),
+      title: mine ? t('research.dashboard.myProducts') : t('research.dashboard.products'),
       value: stats.cards.productCount,
+      icon: Package,
+      tone: 'indigo',
     },
     {
-      title: stats.scope === 'ME' ? t('research.dashboard.myScore') : t('research.dashboard.averageScore'),
+      title: mine ? t('research.dashboard.myScore') : t('research.dashboard.averageScore'),
       value: formatScore(stats.cards.averageEvaluationScore, t),
+      icon: Star,
+      tone: 'amber',
     },
     {
       title: t('research.dashboard.completedMilestones'),
       value: stats.cards.completedMilestoneCount,
+      icon: Flag,
+      tone: 'teal',
     },
   ];
 }
@@ -336,21 +369,11 @@ function isDashboardEmpty(stats?: DashboardStats) {
   );
 }
 
-function ProgressBar({ value, className = '' }: { value: number; className?: string }) {
-  const width = Math.max(0, Math.min(100, safeNumber(value)));
-
-  return (
-    <div className={`h-2 overflow-hidden rounded-full bg-slate-100 ${className}`}>
-      <div className="h-full rounded-full bg-emerald-500" style={{ width: `${width}%` }} />
-    </div>
-  );
-}
-
 function Metric({ label, value }: { label: string; value: number | string }) {
   return (
-    <div>
-      <dt className="text-slate-500">{label}</dt>
-      <dd className="mt-1 font-semibold text-slate-900">{value}</dd>
+    <div className="min-w-0 rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/50">
+      <dt className="truncate text-xs text-slate-500 dark:text-slate-400">{label}</dt>
+      <dd className="mt-0.5 font-semibold tabular-nums text-slate-900 dark:text-slate-100">{value}</dd>
     </div>
   );
 }

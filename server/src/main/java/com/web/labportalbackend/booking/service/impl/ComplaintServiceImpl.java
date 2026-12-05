@@ -34,6 +34,7 @@ public class ComplaintServiceImpl implements ComplaintService {
     private final PenaltyRepository penaltyRepository;
     private final UserRepository userRepository;
     private final LaboratoryRepository laboratoryRepository;
+    private final com.web.labportalbackend.lab.security.FacilityAccessService facilityAccessService;
 
     @Override
     @Transactional
@@ -108,14 +109,8 @@ public class ComplaintServiceImpl implements ComplaintService {
     }
 
     private void assertManagerOwnsLab(User currentUser, Laboratory lab) {
-        if (!currentUser.hasRole("LAB_MANAGER")) {
-            throw new AccessDeniedException("Only lab managers can review complaints");
-        }
-
-        Laboratory managedLab = laboratoryRepository.findFirstByManagerIdAndDeletedFalse(currentUser.getId())
-                .orElseThrow(() -> new AccessDeniedException("Lab manager is not assigned to any lab"));
-        if (!managedLab.getId().equals(lab.getId())) {
-            throw new AccessDeniedException("Cannot review complaints from another lab");
+        if (!facilityAccessService.canManageFacility(currentUser)) {
+            throw new AccessDeniedException("Only facility managers can review complaints");
         }
     }
 

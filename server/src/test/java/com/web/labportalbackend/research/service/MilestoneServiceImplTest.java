@@ -3,10 +3,8 @@ package com.web.labportalbackend.research.service;
 import com.web.labportalbackend.auth.entity.Role;
 import com.web.labportalbackend.auth.entity.User;
 import com.web.labportalbackend.auth.repository.UserRepository;
+import com.web.labportalbackend.auth.security.SystemAccessService;
 import com.web.labportalbackend.common.exception.ResourceNotFoundException;
-import com.web.labportalbackend.lab.entity.Laboratory;
-import com.web.labportalbackend.lab.repository.LaboratoryRepository;
-import com.web.labportalbackend.lab.repository.MembershipRepository;
 import com.web.labportalbackend.research.dto.request.CreateMilestoneRequest;
 import com.web.labportalbackend.research.dto.request.UpdateMilestoneRequest;
 import com.web.labportalbackend.research.dto.response.MilestoneResponse;
@@ -19,15 +17,17 @@ import com.web.labportalbackend.research.enums.GroupRole;
 import com.web.labportalbackend.research.repository.GroupMemberRepository;
 import com.web.labportalbackend.research.repository.GroupRepository;
 import com.web.labportalbackend.research.repository.MilestoneRepository;
+import com.web.labportalbackend.research.repository.ProjectMemberRepository;
 import com.web.labportalbackend.research.repository.ProjectRepository;
 import com.web.labportalbackend.research.repository.ReportRepository;
 import com.web.labportalbackend.research.repository.TaskRepository;
+import com.web.labportalbackend.research.security.ProjectAccessService;
 import com.web.labportalbackend.research.service.impl.MilestoneServiceImpl;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.AccessDeniedException;
@@ -45,6 +45,10 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class MilestoneServiceImplTest {
 
+    private static final long LEAD_ID = 2L;
+    private static final long STUDENT_ID = 3L;
+    private static final long OTHER_LEAD_ID = 99L;
+
     @Mock
     private MilestoneRepository milestoneRepository;
 
@@ -55,10 +59,7 @@ class MilestoneServiceImplTest {
     private GroupRepository groupRepository;
 
     @Mock
-    private LaboratoryRepository laboratoryRepository;
-
-    @Mock
-    private MembershipRepository membershipRepository;
+    private ProjectMemberRepository projectMemberRepository;
 
     @Mock
     private GroupMemberRepository groupMemberRepository;
@@ -72,8 +73,22 @@ class MilestoneServiceImplTest {
     @Mock
     private UserRepository userRepository;
 
-    @InjectMocks
     private MilestoneServiceImpl milestoneService;
+
+    @BeforeEach
+    void setUp() {
+        ProjectAccessService projectAccessService = new ProjectAccessService(
+                projectMemberRepository, groupMemberRepository, new SystemAccessService());
+        milestoneService = new MilestoneServiceImpl(
+                milestoneRepository,
+                projectRepository,
+                groupRepository,
+                projectAccessService,
+                groupMemberRepository,
+                taskRepository,
+                reportRepository,
+                userRepository);
+    }
 
     @AfterEach
     void clearSecurityContext() {
@@ -81,14 +96,12 @@ class MilestoneServiceImplTest {
     }
 
     @Test
-    void createMilestone_savesMilestoneForManagerOfProjectLab() {
-        User manager = authenticate("manager", "LAB_MANAGER");
-        Laboratory lab = lab(1L);
-        ProjectEntity project = project(10L, lab, ProjectStatus.ONGOING);
+    void createMilestone_savesMilestoneForProjectLead() {
+        User lead = authenticate("lead", "PROJECT_LEAD");
+        ProjectEntity project = project(10L, ProjectStatus.ONGOING, lead);
         CreateMilestoneRequest request = request(10L);
 
         when(projectRepository.findByIdAndDeletedFalseAndActiveTrue(10L)).thenReturn(Optional.of(project));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab));
         when(milestoneRepository.save(any(MilestoneEntity.class))).thenAnswer(invocation -> {
             MilestoneEntity milestone = invocation.getArgument(0);
             milestone.setId(20L);
@@ -105,15 +118,32 @@ class MilestoneServiceImplTest {
 
         ArgumentCaptor<MilestoneEntity> captor = ArgumentCaptor.forClass(MilestoneEntity.class);
         verify(milestoneRepository).save(captor.capture());
-        assertSame(manager, captor.getValue().getCreatedBy());
+        assertSame(lead, captor.getValue().getCreatedBy());
         assertEquals(LocalDate.of(2026, 6, 10), captor.getValue().getDeadline());
     }
 
     @Test
+    void createMilestone_savesMilestoneForProjectSecretary() {
+        User secretary = authenticate("secretary", "STUDENT");
+        ProjectEntity project = project(10L, ProjectStatus.ONGOING, user(OTHER_LEAD_ID));
+        project.setSecretary(secretary);
+
+        when(projectRepository.findByIdAndDeletedFalseAndActiveTrue(10L)).thenReturn(Optional.of(project));
+        when(milestoneRepository.save(any(MilestoneEntity.class))).thenAnswer(invocation -> {
+            MilestoneEntity milestone = invocation.getArgument(0);
+            milestone.setId(20L);
+            return milestone;
+        });
+
+        MilestoneResponse response = milestoneService.createMilestone(request(10L));
+
+        assertEquals(20L, response.getId());
+    }
+
+    @Test
     void createMilestone_savesDocumentFieldsWhenProvided() {
-        User manager = authenticate("manager", "LAB_MANAGER");
-        Laboratory lab = lab(1L);
-        ProjectEntity project = project(10L, lab, ProjectStatus.ONGOING);
+        User lead = authenticate("lead", "PROJECT_LEAD");
+        ProjectEntity project = project(10L, ProjectStatus.ONGOING, lead);
         User student = student(12L);
         CreateMilestoneRequest request = request(10L);
         request.setAssignedToStudentId(12L);
@@ -121,9 +151,8 @@ class MilestoneServiceImplTest {
         request.setManagerComment("Ưu tiên so sánh mô hình theo độ chính xác.");
 
         when(projectRepository.findByIdAndDeletedFalseAndActiveTrue(10L)).thenReturn(Optional.of(project));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab));
         when(userRepository.findById(12L)).thenReturn(Optional.of(student));
-        when(membershipRepository.existsByUserIdAndLaboratoryIdAndActiveTrueAndDeletedFalse(12L, 1L))
+        when(projectMemberRepository.existsByProjectIdAndUserIdAndActiveTrueAndDeletedFalse(10L, 12L))
                 .thenReturn(true);
         when(groupMemberRepository.existsActiveMemberByProjectIdAndUserId(10L, 12L)).thenReturn(false);
         when(milestoneRepository.save(any(MilestoneEntity.class))).thenAnswer(invocation -> {
@@ -143,9 +172,8 @@ class MilestoneServiceImplTest {
 
     @Test
     void createMilestone_deniesAssigneeWhoIsNotActiveInResolvedGroup() {
-        User manager = authenticate("manager", "LAB_MANAGER");
-        Laboratory lab = lab(1L);
-        ProjectEntity project = project(10L, lab, ProjectStatus.ONGOING);
+        User lead = authenticate("lead", "PROJECT_LEAD");
+        ProjectEntity project = project(10L, ProjectStatus.ONGOING, lead);
         GroupEntity group = GroupEntity.builder().project(project).build();
         group.setId(26L);
         project.setGroup(group);
@@ -154,9 +182,8 @@ class MilestoneServiceImplTest {
         request.setAssignedToStudentId(12L);
 
         when(projectRepository.findByIdAndDeletedFalseAndActiveTrue(10L)).thenReturn(Optional.of(project));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab));
         when(userRepository.findById(12L)).thenReturn(Optional.of(student));
-        when(membershipRepository.existsByUserIdAndLaboratoryIdAndActiveTrueAndDeletedFalse(12L, 1L))
+        when(projectMemberRepository.existsByProjectIdAndUserIdAndActiveTrueAndDeletedFalse(10L, 12L))
                 .thenReturn(true);
         when(groupMemberRepository.existsActiveMemberByProjectIdAndUserId(10L, 12L)).thenReturn(false);
         when(groupMemberRepository.existsByGroupIdAndUserIdAndActiveTrueAndDeletedFalse(26L, 12L))
@@ -170,8 +197,7 @@ class MilestoneServiceImplTest {
     @Test
     void createMilestone_deniesStudent() {
         authenticate("student", "STUDENT");
-        Laboratory lab = lab(1L);
-        ProjectEntity project = project(10L, lab, ProjectStatus.ONGOING);
+        ProjectEntity project = project(10L, ProjectStatus.ONGOING, user(OTHER_LEAD_ID));
         when(projectRepository.findByIdAndDeletedFalseAndActiveTrue(10L)).thenReturn(Optional.of(project));
 
         assertThrows(AccessDeniedException.class, () -> milestoneService.createMilestone(request(10L)));
@@ -179,13 +205,10 @@ class MilestoneServiceImplTest {
     }
 
     @Test
-    void createMilestone_deniesManagerForAnotherLab() {
-        User manager = authenticate("manager", "LAB_MANAGER");
-        Laboratory projectLab = lab(1L);
-        Laboratory managedLab = lab(2L);
+    void createMilestone_deniesUserWhoIsNotLeadOrSecretaryOfProject() {
+        authenticate("lead", "PROJECT_LEAD");
         when(projectRepository.findByIdAndDeletedFalseAndActiveTrue(10L))
-                .thenReturn(Optional.of(project(10L, projectLab, ProjectStatus.ONGOING)));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(managedLab));
+                .thenReturn(Optional.of(project(10L, ProjectStatus.ONGOING, user(OTHER_LEAD_ID))));
 
         assertThrows(AccessDeniedException.class, () -> milestoneService.createMilestone(request(10L)));
         verify(milestoneRepository, never()).save(any());
@@ -193,11 +216,9 @@ class MilestoneServiceImplTest {
 
     @Test
     void createMilestone_rejectsCompletedProject() {
-        User manager = authenticate("manager", "LAB_MANAGER");
-        Laboratory lab = lab(1L);
+        User lead = authenticate("lead", "PROJECT_LEAD");
         when(projectRepository.findByIdAndDeletedFalseAndActiveTrue(10L))
-                .thenReturn(Optional.of(project(10L, lab, ProjectStatus.COMPLETED)));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab));
+                .thenReturn(Optional.of(project(10L, ProjectStatus.COMPLETED, lead)));
 
         assertThrows(IllegalStateException.class, () -> milestoneService.createMilestone(request(10L)));
         verify(milestoneRepository, never()).save(any());
@@ -205,13 +226,11 @@ class MilestoneServiceImplTest {
 
     @Test
     void createMilestone_rejectsTitleWithOnlyWhitespace() {
-        User manager = authenticate("manager", "LAB_MANAGER");
-        Laboratory lab = lab(1L);
+        User lead = authenticate("lead", "PROJECT_LEAD");
         CreateMilestoneRequest request = request(10L);
         request.setTitle("   ");
         when(projectRepository.findByIdAndDeletedFalseAndActiveTrue(10L))
-                .thenReturn(Optional.of(project(10L, lab, ProjectStatus.ONGOING)));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab));
+                .thenReturn(Optional.of(project(10L, ProjectStatus.ONGOING, lead)));
 
         assertThrows(IllegalArgumentException.class, () -> milestoneService.createMilestone(request));
         verify(milestoneRepository, never()).save(any());
@@ -220,8 +239,7 @@ class MilestoneServiceImplTest {
     @Test
     void getByProject_returnsAllMilestonesForGroupLeader() {
         User student = authenticate("student", "STUDENT");
-        Laboratory lab = lab(1L);
-        ProjectEntity project = project(10L, lab, ProjectStatus.ONGOING);
+        ProjectEntity project = project(10L, ProjectStatus.ONGOING, user(OTHER_LEAD_ID));
         MilestoneEntity milestone = MilestoneEntity.builder()
                 .project(project)
                 .title("Mốc 1")
@@ -247,9 +265,8 @@ class MilestoneServiceImplTest {
     @Test
     void getByProject_deniesStudentOutsideProjectGroup() {
         User student = authenticate("student", "STUDENT");
-        Laboratory lab = lab(1L);
         when(projectRepository.findByIdAndDeletedFalseAndActiveTrue(10L))
-                .thenReturn(Optional.of(project(10L, lab, ProjectStatus.ONGOING)));
+                .thenReturn(Optional.of(project(10L, ProjectStatus.ONGOING, user(OTHER_LEAD_ID))));
         when(groupMemberRepository.findActiveRoleByProjectIdAndUserId(10L, student.getId()))
                 .thenReturn(Optional.empty());
 
@@ -261,7 +278,7 @@ class MilestoneServiceImplTest {
     @Test
     void getByProject_filtersUnassignedMilestonesForRegularMember() {
         User student = authenticate("student", "STUDENT");
-        ProjectEntity project = project(10L, lab(1L), ProjectStatus.ONGOING);
+        ProjectEntity project = project(10L, ProjectStatus.ONGOING, user(OTHER_LEAD_ID));
         MilestoneEntity mine = milestone(20L, project);
         MilestoneEntity unrelated = milestone(21L, project);
 
@@ -289,13 +306,11 @@ class MilestoneServiceImplTest {
     }
 
     @Test
-    void getDetail_returnsMilestoneForManagerOfProjectLab() {
-        User manager = authenticate("manager", "LAB_MANAGER");
-        Laboratory lab = lab(1L);
-        MilestoneEntity milestone = milestone(20L, project(10L, lab, ProjectStatus.ONGOING));
+    void getDetail_returnsMilestoneForProjectLead() {
+        User lead = authenticate("lead", "PROJECT_LEAD");
+        MilestoneEntity milestone = milestone(20L, project(10L, ProjectStatus.ONGOING, lead));
 
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(20L)).thenReturn(Optional.of(milestone));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab));
 
         MilestoneResponse result = milestoneService.getDetail(20L);
 
@@ -307,7 +322,7 @@ class MilestoneServiceImplTest {
     @Test
     void getDetail_returnsMilestoneForGroupLeader() {
         User student = authenticate("student", "STUDENT");
-        MilestoneEntity milestone = milestone(20L, project(10L, lab(1L), ProjectStatus.ONGOING));
+        MilestoneEntity milestone = milestone(20L, project(10L, ProjectStatus.ONGOING, user(OTHER_LEAD_ID)));
 
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(20L)).thenReturn(Optional.of(milestone));
         when(groupMemberRepository.findActiveRoleByProjectIdAndUserId(10L, student.getId()))
@@ -322,7 +337,7 @@ class MilestoneServiceImplTest {
     @Test
     void getDetail_deniesStudentOutsideProjectGroup() {
         User student = authenticate("student", "STUDENT");
-        MilestoneEntity milestone = milestone(20L, project(10L, lab(1L), ProjectStatus.ONGOING));
+        MilestoneEntity milestone = milestone(20L, project(10L, ProjectStatus.ONGOING, user(OTHER_LEAD_ID)));
 
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(20L)).thenReturn(Optional.of(milestone));
         when(groupMemberRepository.findActiveRoleByProjectIdAndUserId(10L, student.getId()))
@@ -332,18 +347,16 @@ class MilestoneServiceImplTest {
     }
 
     @Test
-    void updateMilestone_updatesDocumentFieldsForManagerOfProjectLab() {
-        User manager = authenticate("manager", "LAB_MANAGER");
-        Laboratory lab = lab(1L);
-        ProjectEntity project = project(10L, lab, ProjectStatus.ONGOING);
+    void updateMilestone_updatesDocumentFieldsForProjectLead() {
+        User lead = authenticate("lead", "PROJECT_LEAD");
+        ProjectEntity project = project(10L, ProjectStatus.ONGOING, lead);
         MilestoneEntity milestone = milestone(20L, project);
         User student = student(12L);
         UpdateMilestoneRequest request = updateRequest(12L);
 
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(20L)).thenReturn(Optional.of(milestone));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab));
         when(userRepository.findById(12L)).thenReturn(Optional.of(student));
-        when(membershipRepository.existsByUserIdAndLaboratoryIdAndActiveTrueAndDeletedFalse(12L, 1L))
+        when(projectMemberRepository.existsByProjectIdAndUserIdAndActiveTrueAndDeletedFalse(10L, 12L))
                 .thenReturn(true);
         when(groupMemberRepository.existsActiveMemberByProjectIdAndUserId(10L, 12L)).thenReturn(false);
         when(milestoneRepository.save(milestone)).thenReturn(milestone);
@@ -361,27 +374,24 @@ class MilestoneServiceImplTest {
     }
 
     @Test
-    void updateMilestone_deniesManagerForAnotherLab() {
-        User manager = authenticate("manager", "LAB_MANAGER");
-        MilestoneEntity milestone = milestone(20L, project(10L, lab(1L), ProjectStatus.ONGOING));
+    void updateMilestone_deniesUserWhoIsNotLeadOrSecretaryOfProject() {
+        authenticate("lead", "PROJECT_LEAD");
+        MilestoneEntity milestone = milestone(20L, project(10L, ProjectStatus.ONGOING, user(OTHER_LEAD_ID)));
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(20L)).thenReturn(Optional.of(milestone));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab(2L)));
 
         assertThrows(AccessDeniedException.class, () -> milestoneService.updateMilestone(20L, updateRequest(null)));
         verify(milestoneRepository, never()).save(any());
     }
 
     @Test
-    void updateMilestone_deniesAssigneeOutsideLabAndProjectGroup() {
-        User manager = authenticate("manager", "LAB_MANAGER");
-        Laboratory lab = lab(1L);
-        MilestoneEntity milestone = milestone(20L, project(10L, lab, ProjectStatus.ONGOING));
+    void updateMilestone_deniesAssigneeOutsideProjectMembersAndGroup() {
+        User lead = authenticate("lead", "PROJECT_LEAD");
+        MilestoneEntity milestone = milestone(20L, project(10L, ProjectStatus.ONGOING, lead));
         User student = student(12L);
 
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(20L)).thenReturn(Optional.of(milestone));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab));
         when(userRepository.findById(12L)).thenReturn(Optional.of(student));
-        when(membershipRepository.existsByUserIdAndLaboratoryIdAndActiveTrueAndDeletedFalse(12L, 1L))
+        when(projectMemberRepository.existsByProjectIdAndUserIdAndActiveTrueAndDeletedFalse(10L, 12L))
                 .thenReturn(false);
         when(groupMemberRepository.existsActiveMemberByProjectIdAndUserId(10L, 12L)).thenReturn(false);
 
@@ -392,7 +402,7 @@ class MilestoneServiceImplTest {
     @Test
     void updateMilestone_deniesStudent() {
         authenticate("student", "STUDENT");
-        MilestoneEntity milestone = milestone(20L, project(10L, lab(1L), ProjectStatus.ONGOING));
+        MilestoneEntity milestone = milestone(20L, project(10L, ProjectStatus.ONGOING, user(OTHER_LEAD_ID)));
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(20L)).thenReturn(Optional.of(milestone));
 
         assertThrows(AccessDeniedException.class, () -> milestoneService.updateMilestone(20L, updateRequest(null)));
@@ -401,14 +411,12 @@ class MilestoneServiceImplTest {
 
     @Test
     void updateMilestone_requiresFullProgressWhenCompleted() {
-        User manager = authenticate("manager", "LAB_MANAGER");
-        Laboratory lab = lab(1L);
-        MilestoneEntity milestone = milestone(20L, project(10L, lab, ProjectStatus.ONGOING));
+        User lead = authenticate("lead", "PROJECT_LEAD");
+        MilestoneEntity milestone = milestone(20L, project(10L, ProjectStatus.ONGOING, lead));
         UpdateMilestoneRequest request = updateRequest(null);
         request.setStatus(MilestoneStatus.COMPLETED);
 
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(20L)).thenReturn(Optional.of(milestone));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab));
 
         assertThrows(IllegalArgumentException.class, () -> milestoneService.updateMilestone(20L, request));
         verify(milestoneRepository, never()).save(any());
@@ -416,15 +424,13 @@ class MilestoneServiceImplTest {
 
     @Test
     void updateMilestone_completesWhenReportsApprovedAndTasksComplete() {
-        User manager = authenticate("manager", "LAB_MANAGER");
-        Laboratory lab = lab(1L);
-        MilestoneEntity milestone = milestone(20L, project(10L, lab, ProjectStatus.ONGOING));
+        User lead = authenticate("lead", "PROJECT_LEAD");
+        MilestoneEntity milestone = milestone(20L, project(10L, ProjectStatus.ONGOING, lead));
         UpdateMilestoneRequest request = updateRequest(null);
         request.setStatus(MilestoneStatus.COMPLETED);
         request.setProgressPercent(100);
 
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(20L)).thenReturn(Optional.of(milestone));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab));
         when(reportRepository.existsApprovedByMilestoneId(20L)).thenReturn(true);
         when(reportRepository.existsLatestUnapprovedByMilestoneId(20L)).thenReturn(false);
         when(taskRepository.existsIncompleteTaskByMilestoneId(20L)).thenReturn(false);
@@ -439,15 +445,13 @@ class MilestoneServiceImplTest {
 
     @Test
     void updateMilestone_rejectsCompletionWithoutApprovedReport() {
-        User manager = authenticate("manager", "LAB_MANAGER");
-        Laboratory lab = lab(1L);
-        MilestoneEntity milestone = milestone(20L, project(10L, lab, ProjectStatus.ONGOING));
+        User lead = authenticate("lead", "PROJECT_LEAD");
+        MilestoneEntity milestone = milestone(20L, project(10L, ProjectStatus.ONGOING, lead));
         UpdateMilestoneRequest request = updateRequest(null);
         request.setStatus(MilestoneStatus.COMPLETED);
         request.setProgressPercent(100);
 
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(20L)).thenReturn(Optional.of(milestone));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab));
 
         IllegalArgumentException error = assertThrows(
                 IllegalArgumentException.class,
@@ -460,15 +464,13 @@ class MilestoneServiceImplTest {
 
     @Test
     void updateMilestone_rejectsCompletionWhileLatestReportRequiresReview() {
-        User manager = authenticate("manager", "LAB_MANAGER");
-        Laboratory lab = lab(1L);
-        MilestoneEntity milestone = milestone(20L, project(10L, lab, ProjectStatus.ONGOING));
+        User lead = authenticate("lead", "PROJECT_LEAD");
+        MilestoneEntity milestone = milestone(20L, project(10L, ProjectStatus.ONGOING, lead));
         UpdateMilestoneRequest request = updateRequest(null);
         request.setStatus(MilestoneStatus.COMPLETED);
         request.setProgressPercent(100);
 
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(20L)).thenReturn(Optional.of(milestone));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab));
         when(reportRepository.existsApprovedByMilestoneId(20L)).thenReturn(true);
         when(reportRepository.existsLatestUnapprovedByMilestoneId(20L)).thenReturn(true);
 
@@ -483,7 +485,7 @@ class MilestoneServiceImplTest {
 
     private User authenticate(String username, String roleName) {
         User user = new User();
-        user.setId(roleName.equals("LAB_MANAGER") ? 2L : 3L);
+        user.setId(roleName.equals("PROJECT_LEAD") ? LEAD_ID : STUDENT_ID);
         user.setUsername(username);
         user.setEmail(username + "@uet.edu.vn");
         user.addRole(new Role(roleName, roleName));
@@ -494,15 +496,15 @@ class MilestoneServiceImplTest {
         return user;
     }
 
-    private Laboratory lab(Long id) {
-        Laboratory lab = new Laboratory();
-        lab.setId(id);
-        return lab;
+    private User user(Long id) {
+        User user = new User();
+        user.setId(id);
+        return user;
     }
 
-    private ProjectEntity project(Long id, Laboratory lab, ProjectStatus status) {
+    private ProjectEntity project(Long id, ProjectStatus status, User lead) {
         ProjectEntity project = ProjectEntity.builder()
-                .lab(lab)
+                .manager(lead)
                 .title("Face Recognition")
                 .status(status)
                 .build();
@@ -557,8 +559,7 @@ class MilestoneServiceImplTest {
     @Test
     void getMyMilestonesInGroup_successForStudentMember() {
         User student = authenticate("student", "STUDENT");
-        Laboratory lab = lab(1L);
-        ProjectEntity project = project(10L, lab, ProjectStatus.ONGOING);
+        ProjectEntity project = project(10L, ProjectStatus.ONGOING, user(OTHER_LEAD_ID));
         GroupEntity group = GroupEntity.builder().project(project).build();
         group.setId(26L);
 
@@ -577,7 +578,7 @@ class MilestoneServiceImplTest {
                 .thenReturn(true);
         when(milestoneRepository.findByGroupIdAndDeletedFalseAndActiveTrueOrderByDeadlineAscCreatedAtAsc(26L))
                 .thenReturn(List.of(milestone));
-        
+
         // Mock isMemberMilestone checks
         when(taskRepository.existsByMilestoneIdAndAssigneeIdAndDeletedFalseAndActiveTrue(20L, student.getId()))
                 .thenReturn(true);
@@ -596,8 +597,7 @@ class MilestoneServiceImplTest {
     @Test
     void getMyMilestonesInGroup_throwsAccessDeniedForOutsideStudent() {
         User student = authenticate("student", "STUDENT");
-        Laboratory lab = lab(1L);
-        ProjectEntity project = project(10L, lab, ProjectStatus.ONGOING);
+        ProjectEntity project = project(10L, ProjectStatus.ONGOING, user(OTHER_LEAD_ID));
         GroupEntity group = GroupEntity.builder().project(project).build();
         group.setId(26L);
 
@@ -609,10 +609,9 @@ class MilestoneServiceImplTest {
     }
 
     @Test
-    void getMyMilestonesInGroup_throwsAccessDeniedForManager() {
-        authenticate("manager", "LAB_MANAGER");
-        Laboratory lab = lab(1L);
-        ProjectEntity project = project(10L, lab, ProjectStatus.ONGOING);
+    void getMyMilestonesInGroup_throwsAccessDeniedForProjectLeadWithoutStudentRole() {
+        User lead = authenticate("lead", "PROJECT_LEAD");
+        ProjectEntity project = project(10L, ProjectStatus.ONGOING, lead);
         GroupEntity group = GroupEntity.builder().project(project).build();
         group.setId(26L);
 

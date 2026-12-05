@@ -1,6 +1,5 @@
 package com.web.labportalbackend.research.service;
 
-import com.web.labportalbackend.auth.entity.Role;
 import com.web.labportalbackend.auth.entity.User;
 import com.web.labportalbackend.auth.repository.UserRepository;
 import com.web.labportalbackend.common.exception.ResourceNotFoundException;
@@ -14,6 +13,7 @@ import com.web.labportalbackend.research.repository.GroupMemberRepository;
 import com.web.labportalbackend.research.repository.GroupRepository;
 import com.web.labportalbackend.research.repository.ProjectRepository;
 import com.web.labportalbackend.research.repository.TaskRepository;
+import com.web.labportalbackend.research.security.ProjectAccessService;
 import com.web.labportalbackend.research.security.TaskPermissionHelper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -60,6 +60,7 @@ class TaskBacklogReadServiceTest {
     @Mock GroupMemberRepository groupMemberRepository;
     @Mock UserRepository userRepository;
     @Mock TaskPermissionHelper permissionHelper;
+    @Mock ProjectAccessService projectAccessService;
     @Mock Authentication authentication;
     @InjectMocks TaskBoardReadService service;
 
@@ -203,11 +204,11 @@ class TaskBacklogReadServiceTest {
     private ProjectEntity setupManager() {
         authenticate("manager");
         User manager = activeUser(2L);
-        manager.addRole(new Role("LAB_MANAGER", "manager"));
         ProjectEntity project = project();
         when(projectRepository.findByIdAndDeletedFalseAndActiveTrue(50L)).thenReturn(Optional.of(project));
         when(userRepository.findByUsername("manager")).thenReturn(Optional.of(manager));
         when(permissionHelper.canViewProjectBoard(2L, project)).thenReturn(true);
+        when(projectAccessService.canManage(manager, project)).thenReturn(true);
         return project;
     }
 

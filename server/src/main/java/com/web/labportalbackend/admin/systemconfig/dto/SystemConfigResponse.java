@@ -14,12 +14,35 @@ public record SystemConfigResponse(
         @Schema(description = "QR fallback availability and token lifetime") QrFallbackConfig qrFallback,
         @Schema(description = "Notification availability and delivery controls") NotificationConfig notification,
         @Schema(description = "Retention periods for operational records") RetentionConfig retention,
-        @Schema(description = "Operational log presentation limits") OperationalConfig operational
+        @Schema(description = "Operational log presentation limits") OperationalConfig operational,
+        @Schema(description = "Extra policies added by an administrator; stored only, not enforced by the backend yet") List<CustomPolicy> customPolicies
 ) {
+    /** Older stored documents have no custom policies: treat missing/null as an empty list, never as an error. */
+    public SystemConfigResponse {
+        customPolicies = customPolicies == null ? List.of() : List.copyOf(customPolicies);
+    }
+
     public SystemConfigResponse(AccountConfig account, LabConfig lab, BookingConfig booking,
                                 UploadConfig upload, ResearchConfig research) {
-        this(account, lab, booking, upload, research, null, null, null, null, null, null);
+        this(account, lab, booking, upload, research, null, null, null, null, null, null, List.of());
     }
+
+    public SystemConfigResponse(AccountConfig account, LabConfig lab, BookingConfig booking,
+                                UploadConfig upload, ResearchConfig research, AiConfig ai, FaceConfig face,
+                                QrFallbackConfig qrFallback, NotificationConfig notification,
+                                RetentionConfig retention, OperationalConfig operational) {
+        this(account, lab, booking, upload, research, ai, face, qrFallback, notification, retention, operational,
+                List.of());
+    }
+
+    public record CustomPolicy(
+            @Schema(description = "Client-generated identifier, unique within the list") String id,
+            @Schema(description = "Policy group the entry belongs to") String section,
+            @Schema(description = "Display name") String name,
+            @Schema(description = "Value type: NUMBER, BOOLEAN or TEXT") String valueType,
+            @Schema(description = "Value as text, matching the value type") String value,
+            @Schema(description = "Optional unit shown next to the value") String unit,
+            @Schema(description = "Optional description") String description) {}
 
     public record AccountConfig(
             @Schema(description = "Whether registration requires email verification") boolean requireEmailVerification,

@@ -2,7 +2,7 @@ package com.web.labportalbackend.admin.dashboard.dto;
 
 public record AdminDashboardStatsResponse(
         UserStats users,
-        LabStats labs,
+        ProjectStats projects,
         OperationStats operations,
         ResearchStats research
 ) {
@@ -18,11 +18,12 @@ public record AdminDashboardStatsResponse(
     ) {
     }
 
-    public record LabStats(
+    /** Research projects of the single ALELA Network laboratory, counted by approval state. */
+    public record ProjectStats(
             long total,
-            long active,
-            long inactive,
-            long withoutManager
+            long approved,
+            long pendingApproval,
+            long rejected
     ) {
     }
 

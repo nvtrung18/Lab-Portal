@@ -106,12 +106,17 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/public/website").permitAll()
                         .requestMatchers(PUBLIC_URLS).permitAll()
                         // Admission remains available before the student is accepted.
+                        // Guests (users who belong to no approved project yet) reach only this allow-list.
                         .requestMatchers(HttpMethod.GET, "/users/me", "/auth/me",
-                                "/labs", "/labs/{labId}", "/applications/users/{userId}").authenticated()
-                        .requestMatchers(HttpMethod.POST, "/labs/{labId}/apply",
-                                "/applications/labs/{labId}/apply").authenticated()
+                                "/labs", "/labs/{labId}", "/applications/users/{userId}",
+                                "/research-projects/catalog").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/applications/projects/{projectId}/apply").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/users/me").authenticated()
+                        .requestMatchers("/notifications/**").authenticated()
                         // Public policy is available before admission; capability/resource checks remain mandatory.
                         .requestMatchers(HttpMethod.POST, "/ai/assistants/LAB_ASSISTANT/chat").authenticated()
+                        // Root only assigns hierarchy roles; PortalAccessService never admits it elsewhere.
+                        .requestMatchers("/root/**").hasRole("ROOT")
                         .anyRequest().access((authentication, context) ->
                                 new AuthorizationDecision(portalAccessService.canEnter(authentication.get())))
                 )

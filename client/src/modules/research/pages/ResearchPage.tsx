@@ -1,14 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Microscope, UsersRound } from 'lucide-react';
+import { useMemo } from 'react';
 import { Navigate } from 'react-router-dom';
 
-import { LAB_MANAGER, STUDENT } from '../../../shared/constants/roles';
+import { PageHeader } from '../../../shared/components';
+import { getPermissions } from '../../../shared/auth/permissions';
 import { useI18n } from '../../../shared/i18n';
 import {
   getActiveMemberships,
   getManagedLabId,
   getManagedLabName,
   getMembershipLabId,
-  getMembershipLabName,
 } from '../../../shared/utils/membership';
 import { MyResearchGroups, ResearchProjectList } from '../components';
 import { useCurrentUser } from '../../user/hooks';
@@ -16,9 +17,9 @@ import { useCurrentUser } from '../../user/hooks';
 export function ResearchPage() {
   const { t } = useI18n();
   const { data: currentUser, isLoading } = useCurrentUser();
-  const roles = currentUser?.roles.map((role) => role.replace(/^ROLE_/, '')) ?? [];
-  const isManager = roles.includes(LAB_MANAGER);
-  const isStudent = roles.includes(STUDENT);
+  const permissions = getPermissions(currentUser);
+  const isManager = permissions.hasProjectRole || permissions.canCreateProject;
+  const isStudent = permissions.isMember;
   const managedLabId = getManagedLabId(currentUser);
   const managedLabName = getManagedLabName(currentUser);
   const activeMemberships = useMemo(() => getActiveMemberships(currentUser), [currentUser]);
@@ -36,6 +37,11 @@ export function ResearchPage() {
     return <Navigate to="/403" replace />;
   }
 
+  // A Project Manager works in "My projects", the same screen the Senior Manager uses for their own projects.
+  if (permissions.hasProjectRole && !permissions.isProjectApprover) {
+    return <Navigate to="/app/my-projects" replace />;
+  }
+
   if (isStudent && !isManager) {
     return <StudentResearchView currentUserId={currentUser?.id} activeMemberships={activeMemberships} />;
   }
@@ -48,20 +54,30 @@ export function ResearchPage() {
     );
   }
 
+  // The approver's "Research projects" page is the approval queue; their own projects live in "My projects".
+  const scope = permissions.isProjectApprover ? 'pending' : 'all';
+  const heading = scope === 'pending' ? t('research.reviewTitle') : t('research.title');
+
   return (
     <section className="min-w-0 space-y-6">
-      <div className="app-page-heading rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div className="min-w-0">
-            <h2 className="text-xl font-semibold text-slate-950 dark:text-white">{t('research.title')}</h2>
-          </div>
-          <div className="max-w-full break-words rounded-xl bg-slate-100 px-3 py-2 text-sm font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+      <PageHeader
+        actions={(
+          <span className="max-w-full break-words rounded-xl bg-slate-100 px-3 py-2 text-sm font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200">
             {managedLabName ?? t('research.labNumber', undefined, { id: managedLabId })}
-          </div>
-        </div>
-      </div>
+          </span>
+        )}
+        icon={Microscope}
+        title={heading}
+      />
 
-      <ResearchProjectList labId={managedLabId} canCreate={isManager} mode="manager" />
+      <ResearchProjectList
+        labId={managedLabId}
+        canCreate={permissions.canCreateProject}
+        mode="manager"
+        currentUserId={currentUser?.id}
+        canApprove={permissions.isProjectApprover}
+        scope={scope}
+      />
     </section>
   );
 }
@@ -71,79 +87,19 @@ interface StudentResearchViewProps {
   activeMemberships: ReturnType<typeof getActiveMemberships>;
 }
 
+/** A member works in their groups: the page lists only the groups they belong to. */
 function StudentResearchView({ currentUserId, activeMemberships }: StudentResearchViewProps) {
   const { t } = useI18n();
-  const [tab, setTab] = useState<'projects' | 'groups'>('projects');
-  const [selectedLabId, setSelectedLabId] = useState<number | null>(
-    activeMemberships[0] ? getMembershipLabId(activeMemberships[0]) : null,
-  );
+  const labId = activeMemberships[0] ? getMembershipLabId(activeMemberships[0]) : null;
 
-  useEffect(() => {
-    if (!activeMemberships.some((membership) => getMembershipLabId(membership) === selectedLabId)) {
-      setSelectedLabId(activeMemberships[0] ? getMembershipLabId(activeMemberships[0]) : null);
-    }
-  }, [activeMemberships, selectedLabId]);
-
-  if (!activeMemberships.length || !selectedLabId) {
+  if (!labId) {
     return <Navigate to="/app/labs" replace />;
   }
 
   return (
     <section className="min-w-0 space-y-6">
-      <header className="app-page-heading rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
-        <h2 className="text-xl font-semibold text-slate-950 dark:text-white">{t('research.title')}</h2>
-      </header>
-
-      <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-5">
-        <label className="block max-w-sm text-sm font-semibold text-slate-700 dark:text-slate-300">
-          {t('research.selectedLab')}
-          <select
-            className="mt-2 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-            value={selectedLabId}
-            onChange={(event) => setSelectedLabId(Number(event.target.value))}
-          >
-            {activeMemberships.map((membership) => {
-              const labId = getMembershipLabId(membership);
-              return labId ? (
-                <option key={labId} value={labId}>
-                  {getMembershipLabName(membership)}
-                </option>
-              ) : null;
-            })}
-          </select>
-        </label>
-      </section>
-
-      <div className="flex max-w-full gap-1 border-b border-slate-200 overflow-x-auto overscroll-x-contain dark:border-slate-800" role="tablist" aria-label={t('research.title')}>
-        <button
-          className={`shrink-0 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold ${
-            tab === 'projects' ? 'border-slate-900 text-slate-950 dark:border-white dark:text-white' : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-          }`}
-          type="button"
-          role="tab"
-          aria-selected={tab === 'projects'}
-          onClick={() => setTab('projects')}
-        >
-          {t('research.tab.projects')}
-        </button>
-        <button
-          className={`shrink-0 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold ${
-            tab === 'groups' ? 'border-slate-900 text-slate-950 dark:border-white dark:text-white' : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-          }`}
-          type="button"
-          role="tab"
-          aria-selected={tab === 'groups'}
-          onClick={() => setTab('groups')}
-        >
-          {t('research.tab.groups')}
-        </button>
-      </div>
-
-      {tab === 'projects' ? (
-        <ResearchProjectList labId={selectedLabId} canCreate={false} mode="student" />
-      ) : (
-        <MyResearchGroups labId={selectedLabId} currentUserId={currentUserId} />
-      )}
+      <PageHeader icon={UsersRound} title={t('nav.myGroups')} />
+      <MyResearchGroups labId={labId} currentUserId={currentUserId} />
     </section>
   );
 }

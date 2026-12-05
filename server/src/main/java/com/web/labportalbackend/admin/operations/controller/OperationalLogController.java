@@ -64,7 +64,7 @@ public class OperationalLogController {
     }
 
     @GetMapping("/face-checkins")
-    @PreAuthorize("hasAnyRole('ADMIN','LAB_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','FACILITY_MANAGER','PROJECT_APPROVER')")
     @Operation(summary = "Get filtered face check-in logs within the authorized laboratory scope")
     public ResponseEntity<Response<OperationalLogPageResponse<FaceCheckinOperationalResponse>>> faceCheckins(
             @RequestParam(required = false) Long userId,

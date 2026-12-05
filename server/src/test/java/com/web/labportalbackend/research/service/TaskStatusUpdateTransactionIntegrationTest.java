@@ -311,7 +311,8 @@ class TaskStatusUpdateTransactionIntegrationTest {
     }
 
     @Test
-    void freshLockedActorRolesObserveCommittedManagerRoleRemoval() {
+    void committedRoleRemovalDoesNotChangeWhatTheProjectLeadMayDo() {
+        // The project decides who manages it: the lead keeps managing even when a role name is removed.
         TaskEntity task = fixture("fresh-role", TaskStatus.TODO, null);
         User actor = userRepository.findByUsername(currentUsername()).orElseThrow();
         Role managerRole = roleRepository.findByName("LAB_MANAGER").orElseThrow();
@@ -321,12 +322,9 @@ class TaskStatusUpdateTransactionIntegrationTest {
             userRepository.saveAndFlush(current);
         });
 
-        assertThrows(AccessDeniedException.class,
-                () -> taskService.patchResearchTaskStatus(
-                        task.getId(), request(TaskStatus.IN_PROGRESS, null)));
+        taskService.patchResearchTaskStatus(task.getId(), request(TaskStatus.IN_PROGRESS, null));
 
-        assertEquals(TaskStatus.TODO, taskRepository.findById(task.getId()).orElseThrow().getStatus());
-        assertEquals(0, statusAudits(task.getId()));
+        assertEquals(TaskStatus.IN_PROGRESS, taskRepository.findById(task.getId()).orElseThrow().getStatus());
     }
 
     @Test
@@ -383,6 +381,9 @@ class TaskStatusUpdateTransactionIntegrationTest {
     void dualRoleActorUsesManagerPrecedenceWhenAllCapabilitiesApply() {
         StudentFixture fixture = studentFixture("dual-manager", GroupRole.LEADER, true);
         addRole(fixture.actorId(), "LAB_MANAGER");
+        ProjectEntity ledProject = projectRepository.findById(fixture.task().getProjectId()).orElseThrow();
+        ledProject.setManager(userRepository.findById(fixture.actorId()).orElseThrow());
+        projectRepository.saveAndFlush(ledProject);
 
         taskService.patchResearchTaskStatus(
                 fixture.task().getId(), request(TaskStatus.IN_PROGRESS, null));
@@ -430,12 +431,12 @@ class TaskStatusUpdateTransactionIntegrationTest {
         TaskEntity task = fixture("fresh-lab", TaskStatus.TODO, null);
         User actor = userRepository.findByUsername(currentUsername()).orElseThrow();
         ProjectEntity project = projectRepository.findById(task.getProjectId()).orElseThrow();
-        Long labId = project.getLab().getId();
-        User replacement = user("replacement-lab-owner");
+        Long projectId = project.getId();
+        User replacement = user("replacement-project-lead");
         installManagerPhaseChange(actor.getId(), () -> {
-            Laboratory lab = laboratoryRepository.findById(labId).orElseThrow();
-            lab.setManager(replacement);
-            laboratoryRepository.saveAndFlush(lab);
+            ProjectEntity current = projectRepository.findById(projectId).orElseThrow();
+            current.setManager(replacement);
+            projectRepository.saveAndFlush(current);
         });
 
         assertThrows(AccessDeniedException.class,
@@ -610,6 +611,8 @@ class TaskStatusUpdateTransactionIntegrationTest {
 
         ProjectEntity project = ProjectEntity.builder()
                 .lab(lab)
+                // The actor leads the project: that is what makes them its manager.
+                .manager(manager)
                 .title("Status Project " + suffix)
                 .build();
         project = projectRepository.save(project);
@@ -699,10 +702,9 @@ class TaskStatusUpdateTransactionIntegrationTest {
 
     private void moveTaskLaboratoryToAnotherManager(TaskEntity task, String replacementUsername) {
         User replacement = user(replacementUsername);
-        Long laboratoryId = projectRepository.findById(task.getProjectId()).orElseThrow().getLab().getId();
-        Laboratory laboratory = laboratoryRepository.findById(laboratoryId).orElseThrow();
-        laboratory.setManager(replacement);
-        laboratoryRepository.saveAndFlush(laboratory);
+        ProjectEntity project = projectRepository.findById(task.getProjectId()).orElseThrow();
+        project.setManager(replacement);
+        projectRepository.saveAndFlush(project);
     }
 
     private void installManagerPhaseChange(Long actorId, Runnable committedChange) {

@@ -13,6 +13,10 @@ import {
   updateResearchGroup,
   createResearchProject,
   updateResearchProject,
+  deleteResearchProject,
+  submitResearchProject,
+  approveResearchProject,
+  rejectResearchProject,
   createResearchLog,
   getResearchEligibleStudents,
   getResearchGroupsByProject,
@@ -945,10 +949,10 @@ export function useCreateResearchProject(labId?: number | null) {
 
   return useMutation({
     mutationFn: (payload: CreateResearchProjectPayload) => createResearchProject(payload),
-    onSuccess: async (project, payload) => {
+    onSuccess: async (project) => {
       await Promise.all([
         queryClient.invalidateQueries({
-          queryKey: queryKeys.research.projects(labId ?? payload.labId),
+          queryKey: queryKeys.research.projects(labId as number),
         }),
         queryClient.invalidateQueries({
           queryKey: queryKeys.research.project(project.id),
@@ -971,7 +975,7 @@ export function useUpdateResearchProject(labId?: number | null) {
     onSuccess: async (_project, variables) => {
       await Promise.all([
         queryClient.invalidateQueries({
-          queryKey: queryKeys.research.projects(labId ?? variables.payload.labId),
+          queryKey: queryKeys.research.projects(labId as number),
         }),
         queryClient.invalidateQueries({
           queryKey: queryKeys.research.project(variables.projectId),
@@ -986,6 +990,66 @@ export function useUpdateResearchProject(labId?: number | null) {
       toast.error(getErrorMessage(error, 'research.toast.projectUpdateFailed'));
     },
   });
+}
+
+/** Submit, approve and reject share one shape: call the workflow endpoint, then refresh the project lists. */
+function useProjectWorkflowMutation<TVariables extends { projectId: number }>(
+  mutationFn: (variables: TVariables) => Promise<unknown>,
+  successKey: string,
+  failureKey: string,
+  labId?: number | null,
+) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn,
+    onSuccess: async (_project, variables) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.research.projects(labId as number) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.research.project(variables.projectId) }),
+      ]);
+      toast.success(translate(successKey));
+    },
+    onError: (error) => {
+      toast.error(getErrorMessage(error, failureKey));
+    },
+  });
+}
+
+export function useSubmitResearchProject(labId?: number | null) {
+  return useProjectWorkflowMutation(
+    ({ projectId }: { projectId: number }) => submitResearchProject(projectId),
+    'research.toast.projectSubmitted',
+    'research.toast.projectWorkflowFailed',
+    labId,
+  );
+}
+
+export function useDeleteResearchProject(labId?: number | null) {
+  return useProjectWorkflowMutation(
+    ({ projectId }: { projectId: number }) => deleteResearchProject(projectId),
+    'research.toast.projectDeleted',
+    'research.toast.projectWorkflowFailed',
+    labId,
+  );
+}
+
+export function useApproveResearchProject(labId?: number | null) {
+  return useProjectWorkflowMutation(
+    ({ projectId }: { projectId: number }) => approveResearchProject(projectId),
+    'research.toast.projectApproved',
+    'research.toast.projectWorkflowFailed',
+    labId,
+  );
+}
+
+export function useRejectResearchProject(labId?: number | null) {
+  return useProjectWorkflowMutation(
+    ({ projectId, reason }: { projectId: number; reason: string }) => rejectResearchProject(projectId, reason),
+    'research.toast.projectRejected',
+    'research.toast.projectWorkflowFailed',
+    labId,
+  );
 }
 
 export function useCreateResearchGroup(projectId?: number | null, labId?: number | null) {

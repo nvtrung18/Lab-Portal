@@ -44,6 +44,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -104,6 +105,14 @@ class TaskServiceImplTest {
     @Mock
     private TaskActivityRecorder taskActivityRecorder;
 
+    // The real rule: the lead or the secretary of the project manages it.
+    @Spy
+    private com.web.labportalbackend.research.security.ProjectAccessService projectAccessService =
+            new com.web.labportalbackend.research.security.ProjectAccessService(
+                    mock(com.web.labportalbackend.research.repository.ProjectMemberRepository.class),
+                    mock(GroupMemberRepository.class),
+                    new com.web.labportalbackend.auth.security.SystemAccessService());
+
     @InjectMocks
     private TaskServiceImpl taskService;
 
@@ -143,6 +152,7 @@ class TaskServiceImplTest {
         Laboratory lab = lab(1L);
         MilestoneEntity milestone = milestone(10L, 100L);
         milestone.getProject().setLab(lab);
+        milestone.getProject().setManager(manager);
 
         CreateTaskRequest request = new CreateTaskRequest();
         request.setMilestoneId(10L);
@@ -154,7 +164,6 @@ class TaskServiceImplTest {
         student.addRole(new Role("STUDENT", "STUDENT"));
 
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(10L)).thenReturn(Optional.of(milestone));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab));
         when(userRepository.findById(7L)).thenReturn(Optional.of(student));
         when(groupMemberRepository.existsByGroupIdAndUserIdAndActiveTrueAndDeletedFalse(100L, 7L)).thenReturn(true);
         when(taskRepository.save(any(TaskEntity.class))).thenAnswer(invocation -> {
@@ -333,9 +342,9 @@ class TaskServiceImplTest {
         Laboratory lab = lab(1L);
         MilestoneEntity milestone = milestone(10L, 100L);
         milestone.getProject().setLab(lab);
+        milestone.getProject().setManager(manager);
 
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(10L)).thenReturn(Optional.of(milestone));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab));
         when(taskRepository.findByMilestoneIdAndDeletedFalseAndActiveTrueOrderByDeadlineAscCreatedAtAsc(10L))
                 .thenReturn(List.of());
 
@@ -483,11 +492,11 @@ class TaskServiceImplTest {
         manager.setDeleted(true);
         MilestoneEntity milestone = milestone(10L, 100L);
         milestone.getProject().setLab(lab(1L));
+        milestone.getProject().setManager(manager);
         TaskEntity task = task(20L, 10L, null);
 
         when(taskRepository.findByIdForUpdate(20L)).thenReturn(Optional.of(task));
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(10L)).thenReturn(Optional.of(milestone));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab(1L)));
 
         TaskResponse response = taskService.updateStatus(20L, statusRequest(TaskStatus.TODO));
 
@@ -610,13 +619,13 @@ class TaskServiceImplTest {
         Laboratory lab = lab(1L);
         MilestoneEntity milestone = milestone(10L, 100L);
         milestone.getProject().setLab(lab);
+        milestone.getProject().setManager(manager);
         TaskEntity task = task(20L, 10L, 7L);
         task.setStatus(TaskStatus.IN_REVIEW);
         task.setProgressPercent(70);
 
         when(taskRepository.findByIdForUpdate(20L)).thenReturn(Optional.of(task));
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(10L)).thenReturn(Optional.of(milestone));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab));
         when(reportRepository.existsLatestApprovedByTaskId(20L)).thenReturn(true);
         when(taskRepository.save(task)).thenReturn(task);
 
@@ -633,12 +642,12 @@ class TaskServiceImplTest {
         Laboratory lab = lab(1L);
         MilestoneEntity milestone = milestone(10L, 100L);
         milestone.getProject().setLab(lab);
+        milestone.getProject().setManager(manager);
         TaskEntity task = task(20L, 10L, 7L);
         task.setStatus(TaskStatus.IN_REVIEW);
 
         when(taskRepository.findByIdForUpdate(20L)).thenReturn(Optional.of(task));
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(10L)).thenReturn(Optional.of(milestone));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab));
 
         IllegalArgumentException error = assertThrows(
                 IllegalArgumentException.class,
@@ -655,13 +664,13 @@ class TaskServiceImplTest {
         Laboratory lab = lab(1L);
         MilestoneEntity milestone = milestone(10L, 100L);
         milestone.getProject().setLab(lab);
+        milestone.getProject().setManager(manager);
         TaskEntity task = task(20L, 10L, 7L);
         task.setStatus(TaskStatus.IN_REVIEW);
         task.setProgressPercent(90);
 
         when(taskRepository.findByIdForUpdate(20L)).thenReturn(Optional.of(task));
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(10L)).thenReturn(Optional.of(milestone));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab));
         when(taskRepository.save(task)).thenReturn(task);
 
         TaskResponse response = taskService.updateStatus(20L, statusRequest(TaskStatus.NEEDS_REVISION));
@@ -676,11 +685,12 @@ class TaskServiceImplTest {
         User manager = authenticate("manager", "LAB_MANAGER");
         MilestoneEntity milestone = milestone(10L, 100L);
         milestone.getProject().setLab(lab(2L));
+        // This manager does not lead the project of the task.
+        lenient().when(taskPermissionHelper.isManagerOfTaskProjectOrLab(eq(manager.getId()), any(TaskEntity.class)))
+                .thenReturn(false);
 
         when(taskRepository.findByIdForUpdate(20L)).thenReturn(Optional.of(task(20L, 10L, 7L)));
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(10L)).thenReturn(Optional.of(milestone));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId()))
-                .thenReturn(Optional.of(lab(1L)));
 
         assertThrows(AccessDeniedException.class,
                 () -> taskService.updateStatus(20L, statusRequest(TaskStatus.IN_PROGRESS)));
@@ -693,10 +703,10 @@ class TaskServiceImplTest {
         Laboratory lab = lab(1L);
         MilestoneEntity milestone = milestone(10L, 100L);
         milestone.getProject().setLab(lab);
+        milestone.getProject().setManager(manager);
 
         when(taskRepository.findByIdForUpdate(20L)).thenReturn(Optional.of(task(20L, 10L, 7L)));
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(10L)).thenReturn(Optional.of(milestone));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())).thenReturn(Optional.of(lab));
 
         assertThrows(IllegalArgumentException.class,
                 () -> taskService.updateStatus(20L, statusRequest(TaskStatus.DONE)));
@@ -754,6 +764,9 @@ class TaskServiceImplTest {
                 new UsernamePasswordAuthenticationToken(username, null, List.of())
         );
         when(userRepository.findByUsername(username)).thenReturn(Optional.of(user));
+        // A "manager" of these tests leads the projects they set up (project.setManager(manager)).
+        lenient().when(taskPermissionHelper.isManagerOfTaskProjectOrLab(eq(user.getId()), any(TaskEntity.class)))
+                .thenReturn(roleName.equals("LAB_MANAGER"));
         return user;
     }
 

@@ -52,7 +52,8 @@ export function LabOverviewPage() {
 
   return (
     <section className="mx-auto max-w-7xl space-y-6">
-      <header className="app-feature-banner overflow-hidden rounded-2xl px-5 py-7 sm:px-8 sm:py-9">
+      <header className="app-feature-banner relative overflow-hidden rounded-2xl px-5 py-7 sm:px-8 sm:py-9">
+        <div aria-hidden="true" className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-teal-500 via-emerald-400 to-sky-400" />
         <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
           <div className="min-w-0 max-w-3xl">
             <div className="flex flex-wrap items-center gap-3">
@@ -96,9 +97,6 @@ export function LabOverviewPage() {
                 <div>
                   <h2 className="text-lg font-semibold text-slate-950 dark:text-white" id="attendance-title">{t('manager.attendance')}</h2>
                 </div>
-                <Link className="app-button-link text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" to="/app/lab-members">
-                  {t('nav.labMembers')} <ArrowRight aria-hidden="true" className="h-4 w-4" />
-                </Link>
               </div>
               <AttendanceChart byStudent={stats.attendanceByStudent} />
             </section>

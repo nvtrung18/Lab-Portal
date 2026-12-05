@@ -22,6 +22,7 @@ import com.web.labportalbackend.common.enums.TimeSlotStatus;
 import com.web.labportalbackend.lab.entity.Laboratory;
 import com.web.labportalbackend.lab.repository.LaboratoryRepository;
 import com.web.labportalbackend.lab.repository.MembershipRepository;
+import com.web.labportalbackend.lab.security.FacilityAccessService;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -37,6 +38,7 @@ public class AiLabCapabilityPermissionAdapter implements AiCapabilityPermissionA
     private final TimeSlotRepository timeSlotRepository;
     private final BookingRepository bookingRepository;
     private final SystemConfigService systemConfigService;
+    private final FacilityAccessService facilityAccessService;
     private final Clock clock;
 
     @Autowired
@@ -44,9 +46,10 @@ public class AiLabCapabilityPermissionAdapter implements AiCapabilityPermissionA
                                             MembershipRepository membershipRepository,
                                             TimeSlotRepository timeSlotRepository,
                                             BookingRepository bookingRepository,
-                                            SystemConfigService systemConfigService) {
+                                            SystemConfigService systemConfigService,
+                                            FacilityAccessService facilityAccessService) {
         this(laboratoryRepository, membershipRepository, timeSlotRepository, bookingRepository,
-                systemConfigService, Clock.systemUTC());
+                systemConfigService, facilityAccessService, Clock.systemUTC());
     }
 
     AiLabCapabilityPermissionAdapter(LaboratoryRepository laboratoryRepository,
@@ -54,7 +57,9 @@ public class AiLabCapabilityPermissionAdapter implements AiCapabilityPermissionA
                                      TimeSlotRepository timeSlotRepository,
                                      BookingRepository bookingRepository,
                                      SystemConfigService systemConfigService,
+                                     FacilityAccessService facilityAccessService,
                                      Clock clock) {
+        this.facilityAccessService = facilityAccessService;
         this.laboratoryRepository = laboratoryRepository;
         this.membershipRepository = membershipRepository;
         this.timeSlotRepository = timeSlotRepository;
@@ -88,8 +93,7 @@ public class AiLabCapabilityPermissionAdapter implements AiCapabilityPermissionA
     }
 
     private Evaluation policyRead(AiCapabilityRequest request, AiAssistantSystemRole role) {
-        if (role != AiAssistantSystemRole.STUDENT && role != AiAssistantSystemRole.LAB_MANAGER
-                && role != AiAssistantSystemRole.ADMIN) {
+        if (role != AiAssistantSystemRole.STUDENT && !isManagerRole(role) && role != AiAssistantSystemRole.ADMIN) {
             return Evaluation.denied(AiCapabilityDenialReason.ROLE_NOT_ALLOWED);
         }
         Laboratory lab = activeLab(request.resource().id());
@@ -113,9 +117,8 @@ public class AiLabCapabilityPermissionAdapter implements AiCapabilityPermissionA
                         AiCapabilityEvidence.LAB_MEMBERSHIP);
             }
         }
-        if (role == AiAssistantSystemRole.LAB_MANAGER) {
-            if (laboratoryRepository.existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(
-                    lab.getId(), actor.getId())) {
+        if (isManagerRole(role)) {
+            if (managesLab(actor, lab, role)) {
                 return allow(AiResourceType.TIME_SLOT, slot.getId(), lab.getId(), AiResourceScope.MANAGED_LAB,
                         AiCapabilityEvidence.MANAGED_LAB);
             }
@@ -123,7 +126,7 @@ public class AiLabCapabilityPermissionAdapter implements AiCapabilityPermissionA
         if (role == AiAssistantSystemRole.STUDENT) {
             return Evaluation.denied(AiCapabilityDenialReason.NOT_LAB_MEMBER);
         }
-        if (role == AiAssistantSystemRole.LAB_MANAGER) {
+        if (isManagerRole(role)) {
             return Evaluation.denied(AiCapabilityDenialReason.NOT_MANAGED_LAB);
         }
         return Evaluation.denied(AiCapabilityDenialReason.ROLE_NOT_ALLOWED);
@@ -140,16 +143,14 @@ public class AiLabCapabilityPermissionAdapter implements AiCapabilityPermissionA
             return allow(AiResourceType.LABORATORY, lab.getId(), lab.getId(), AiResourceScope.LAB_MEMBER,
                     AiCapabilityEvidence.LAB_MEMBERSHIP);
         }
-        if (role == AiAssistantSystemRole.LAB_MANAGER
-                && laboratoryRepository.existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(
-                lab.getId(), actor.getId())) {
+        if (isManagerRole(role) && managesLab(actor, lab, role)) {
             return allow(AiResourceType.LABORATORY, lab.getId(), lab.getId(), AiResourceScope.MANAGED_LAB,
                     AiCapabilityEvidence.MANAGED_LAB);
         }
         if (role == AiAssistantSystemRole.STUDENT) {
             return Evaluation.denied(AiCapabilityDenialReason.NOT_LAB_MEMBER);
         }
-        if (role == AiAssistantSystemRole.LAB_MANAGER) {
+        if (isManagerRole(role)) {
             return Evaluation.denied(AiCapabilityDenialReason.NOT_MANAGED_LAB);
         }
         return Evaluation.denied(AiCapabilityDenialReason.ROLE_NOT_ALLOWED);
@@ -174,14 +175,14 @@ public class AiLabCapabilityPermissionAdapter implements AiCapabilityPermissionA
     }
 
     private Evaluation managedSummary(User actor, AiCapabilityRequest request, AiAssistantSystemRole role) {
-        if (role != AiAssistantSystemRole.LAB_MANAGER) {
+        if (!isManagerRole(role)) {
             return Evaluation.denied(AiCapabilityDenialReason.ROLE_NOT_ALLOWED);
         }
         Laboratory lab = activeLab(request.resource().id());
         if (lab == null) {
             return unavailable();
         }
-        if (!laboratoryRepository.existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(lab.getId(), actor.getId())) {
+        if (!managesLab(actor, lab, role)) {
             return Evaluation.denied(AiCapabilityDenialReason.NOT_MANAGED_LAB);
         }
         return allow(AiResourceType.LABORATORY, lab.getId(), lab.getId(), AiResourceScope.MANAGED_LAB,
@@ -268,6 +269,22 @@ public class AiLabCapabilityPermissionAdapter implements AiCapabilityPermissionA
                 Set.of(AiCapabilityEvidence.DERIVED_RESOURCE, AiCapabilityEvidence.OWNERSHIP,
                         AiCapabilityEvidence.EXISTING_PERMISSION),
                 new AiCapabilityDecision.CheckinGuidancePolicySnapshot(endInclusive));
+    }
+
+    /** Roles that may work on lab sessions: facility staff, the admin tier, and the legacy lab manager. */
+    private static boolean isManagerRole(AiAssistantSystemRole role) {
+        return role == AiAssistantSystemRole.LAB_MANAGER || role == AiAssistantSystemRole.FACILITY_MANAGER
+                || role == AiAssistantSystemRole.ADMIN;
+    }
+
+    /**
+     * Facility staff and the admin tier (which includes the Lab Head) work on the single laboratory; the legacy
+     * lab manager keeps the laboratory they are assigned to.
+     */
+    private boolean managesLab(User actor, Laboratory lab, AiAssistantSystemRole role) {
+        return role == AiAssistantSystemRole.LAB_MANAGER
+                ? laboratoryRepository.existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(lab.getId(), actor.getId())
+                : facilityAccessService.canManageFacility(actor);
     }
 
     private Laboratory activeLab(Long labId) {

@@ -7,6 +7,15 @@ interface TaskProgressChartProps {
   taskProgress: DashboardStats['taskProgress'];
 }
 
+const BAR_COLOR = {
+  todo: 'bg-slate-400',
+  doing: 'bg-sky-500',
+  waitingReview: 'bg-indigo-500',
+  needsRevision: 'bg-amber-500',
+  done: 'bg-emerald-500',
+  overdue: 'bg-rose-500',
+} as const;
+
 export const TaskProgressChart = memo(function TaskProgressChart({ taskProgress }: TaskProgressChartProps) {
   const { t } = useI18n();
   const items = useMemo(
@@ -20,19 +29,19 @@ export const TaskProgressChart = memo(function TaskProgressChart({ taskProgress 
   const total = useMemo(() => items.reduce((sum, item) => sum + item.value, 0), [items]);
 
   if (total === 0) {
-    return <p className="mt-4 text-sm text-slate-600">{t('common.empty')}</p>;
+    return <p className="text-sm text-slate-600 dark:text-slate-300">{t('common.empty')}</p>;
   }
 
   return (
-    <div className="mt-4 space-y-3">
+    <div className="space-y-3">
       {items.map((item) => (
         <div key={item.key}>
           <div className="flex items-center justify-between gap-3 text-sm">
-            <span className="font-medium text-slate-700">{item.label}</span>
-            <span className="text-slate-500">{item.value}</span>
+            <span className="font-medium text-slate-700 dark:text-slate-200">{item.label}</span>
+            <span className="tabular-nums text-slate-500 dark:text-slate-400">{item.value}</span>
           </div>
-          <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100">
-            <div className="h-full rounded-full bg-emerald-500" style={{ width: `${getPercent(item.value, total)}%` }} />
+          <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+            <div className={`h-full rounded-full ${BAR_COLOR[item.key]}`} style={{ width: `${getPercent(item.value, total)}%` }} />
           </div>
         </div>
       ))}

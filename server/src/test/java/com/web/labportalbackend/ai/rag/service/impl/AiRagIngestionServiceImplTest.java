@@ -28,8 +28,10 @@ import com.web.labportalbackend.lab.repository.LaboratoryRepository;
 import com.web.labportalbackend.lab.entity.Laboratory;
 import com.web.labportalbackend.research.entity.GroupEntity;
 import com.web.labportalbackend.research.entity.ResearchTopicEntity;
+import com.web.labportalbackend.research.repository.GroupMemberRepository;
 import com.web.labportalbackend.research.repository.GroupRepository;
 import com.web.labportalbackend.research.repository.ProjectRepository;
+import com.web.labportalbackend.research.security.ProjectAccessService;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -54,13 +56,16 @@ class AiRagIngestionServiceImplTest {
     @Mock private ProjectRepository projectRepository;
     @Mock private GroupRepository groupRepository;
     @Mock private AuditLogService auditLogService;
+    @Mock private ProjectAccessService projectAccessService;
+    @Mock private GroupMemberRepository groupMemberRepository;
 
     private AiRagIngestionServiceImpl service;
 
     @BeforeEach
     void setUp() {
         service = new AiRagIngestionServiceImpl(documentRepository, chunkRepository, new AiRagTextChunker(),
-                userRepository, laboratoryRepository, projectRepository, groupRepository, auditLogService);
+                userRepository, laboratoryRepository, projectRepository, groupRepository, auditLogService,
+                projectAccessService, groupMemberRepository);
         SecurityContextHolder.getContext().setAuthentication(
                 UsernamePasswordAuthenticationToken.authenticated("manager", "n/a", List.of()));
     }
@@ -216,6 +221,71 @@ class AiRagIngestionServiceImplTest {
 
         verify(documentRepository, never()).save(any());
         verify(chunkRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void groupMemberCanAddKnowledgeForTheirOwnGroup() {
+        User member = actor("STUDENT");
+        Laboratory lab = new Laboratory();
+        lab.setId(10L);
+        GroupEntity group = new GroupEntity();
+        group.setId(30L);
+        group.setLab(lab);
+        when(userRepository.findByUsername("manager")).thenReturn(Optional.of(member));
+        when(groupRepository.findByIdAndDeletedFalseAndActiveTrue(30L)).thenReturn(Optional.of(group));
+        when(groupMemberRepository.existsByGroupIdAndUserIdAndActiveTrueAndDeletedFalse(30L, 7L)).thenReturn(true);
+        when(documentRepository.existsByNamespaceAndResourceIdAndActiveTrueAndDeletedFalse(
+                "research-knowledge", "topic-group-guide")).thenReturn(false);
+        when(documentRepository.save(any())).thenAnswer(invocation -> {
+            AiRagDocumentEntity document = invocation.getArgument(0);
+            document.setId(300L);
+            return document;
+        });
+
+        var response = service.ingest(researchGroupRequest());
+
+        assertEquals(300L, response.documentId());
+    }
+
+    @Test
+    void anyoneCanAddKnowledgeOnlyForThemselves() {
+        User member = actor("STUDENT");
+        Laboratory lab = new Laboratory();
+        lab.setId(10L);
+        lab.setActive(true);
+        lab.setDeleted(false);
+        AiRagDocumentIngestRequest request = labRequest();
+        request.setVisibility(AiRagVisibility.OWNER);
+        when(userRepository.findByUsername("manager")).thenReturn(Optional.of(member));
+        when(laboratoryRepository.findById(10L)).thenReturn(Optional.of(lab));
+        when(documentRepository.existsByNamespaceAndResourceIdAndActiveTrueAndDeletedFalse(
+                "lab-knowledge", "policy-1")).thenReturn(false);
+        when(documentRepository.save(any())).thenAnswer(invocation -> {
+            AiRagDocumentEntity document = invocation.getArgument(0);
+            document.setId(400L);
+            return document;
+        });
+
+        var response = service.ingest(request);
+
+        assertEquals(400L, response.documentId());
+    }
+
+    @Test
+    void nonMemberCannotAddKnowledgeForAnotherGroup() {
+        User outsider = actor("STUDENT");
+        Laboratory lab = new Laboratory();
+        lab.setId(10L);
+        GroupEntity group = new GroupEntity();
+        group.setId(30L);
+        group.setLab(lab);
+        when(userRepository.findByUsername("manager")).thenReturn(Optional.of(outsider));
+        when(groupRepository.findByIdAndDeletedFalseAndActiveTrue(30L)).thenReturn(Optional.of(group));
+        when(groupMemberRepository.existsByGroupIdAndUserIdAndActiveTrueAndDeletedFalse(30L, 7L)).thenReturn(false);
+
+        assertThrows(AccessDeniedException.class, () -> service.ingest(researchGroupRequest()));
+
+        verify(documentRepository, never()).save(any());
     }
 
     private static User actor(String roleName) {

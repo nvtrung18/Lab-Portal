@@ -57,14 +57,14 @@ public class CheckinController {
     }
 
     @GetMapping("/checkin/qr-requests/pending")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','FACILITY_MANAGER','PROJECT_APPROVER')")
     @Operation(summary = "List pending QR requests for the current manager's lab")
     public ResponseEntity<Response<List<CheckinQrRequestResponse>>> getPendingQrRequests() {
         return ResponseEntity.ok(Response.ok(checkinService.getPendingQrRequestsForCurrentManager()));
     }
 
     @PatchMapping("/checkin/qr-requests/{requestId}/review")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','FACILITY_MANAGER','PROJECT_APPROVER')")
     @Operation(summary = "Approve or reject a QR request for the current manager's lab")
     public ResponseEntity<Response<CheckinQrRequestResponse>> reviewQrRequest(
             @PathVariable String requestId,
@@ -74,7 +74,7 @@ public class CheckinController {
     }
 
     @PostMapping("/checkin/confirm")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','FACILITY_MANAGER','PROJECT_APPROVER')")
     @Operation(summary = "Confirm check-in by QR token", description = "Lab manager confirms student attendance by QR token")
     public ResponseEntity<Response<CheckinResponse>> confirm(@Valid @RequestBody CheckinRequest request) {
         BookingResponse booking = checkinService.confirmByCurrentManager(request.getToken());
@@ -85,7 +85,7 @@ public class CheckinController {
     }
 
     @PostMapping("/checkin/manual")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','FACILITY_MANAGER','PROJECT_APPROVER')")
     @Operation(summary = "Check in manually", description = "Lab manager performs an audited manual fallback check-in")
     public ResponseEntity<Response<CheckinResponse>> manual(@Valid @RequestBody ManualCheckinRequest request) {
         BookingResponse booking = checkinService.manualCheckinByCurrentManager(request.bookingId(), request.reason());

@@ -45,7 +45,7 @@ public class TimeSlotController {
     }
 
     @GetMapping("/labs/{labId}/slots/history")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','FACILITY_MANAGER','PROJECT_APPROVER')")
     @Operation(summary = "Get managed laboratory time slot history",
             description = "Retrieve ended or terminal time slots for the laboratory managed by the current user")
     public ResponseEntity<Response<List<TimeSlotResponse>>> getSlotHistoryByLab(
@@ -56,7 +56,7 @@ public class TimeSlotController {
     }
 
     @PostMapping("/slots")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','FACILITY_MANAGER','PROJECT_APPROVER')")
     @Operation(summary = "Create time slot", description = "Create a new lab time slot with capacity")
     public ResponseEntity<Response<TimeSlotResponse>> createSlot(
             @Valid @RequestBody CreateTimeSlotRequest request
@@ -76,7 +76,7 @@ public class TimeSlotController {
     }
 
     @PatchMapping("/slots/{slotId}/status")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','FACILITY_MANAGER','PROJECT_APPROVER')")
     @Operation(summary = "Update time slot status without active bookings", description = "A slot with active bookings must use the dedicated cancel or complete operations so affected users are notified")
     public ResponseEntity<Response<TimeSlotResponse>> updateSlotStatus(
             @PathVariable Long slotId,
@@ -87,7 +87,7 @@ public class TimeSlotController {
     }
 
     @PatchMapping("/slots/{slotId}/cancel")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','FACILITY_MANAGER','PROJECT_APPROVER')")
     @Operation(summary = "Cancel time slot", description = "Cancel a time slot and notify registered students")
     public ResponseEntity<Response<TimeSlotResponse>> cancelSlot(
             @PathVariable Long slotId,
@@ -98,14 +98,14 @@ public class TimeSlotController {
     }
 
     @PatchMapping("/slots/{slotId}/complete")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','FACILITY_MANAGER','PROJECT_APPROVER')")
     @Operation(summary = "Complete an active lab session", description = "Close a currently running time slot managed by the current lab manager")
     public ResponseEntity<Response<TimeSlotResponse>> completeSlot(@PathVariable Long slotId) {
         return ResponseEntity.ok(Response.ok("Đã kết thúc ca sử dụng lab.", timeSlotService.completeSlot(slotId)));
     }
 
     @DeleteMapping("/slots/{slotId}")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','FACILITY_MANAGER','PROJECT_APPROVER')")
     @Operation(summary = "Delete time slot", description = "Soft-delete a time slot only when it has no active bookings; use cancellation or completion for active bookings so users are notified")
     public ResponseEntity<Response<Void>> deleteSlot(@PathVariable Long slotId) {
         timeSlotService.deleteSlot(slotId);

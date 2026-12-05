@@ -3,7 +3,6 @@ package com.web.labportalbackend.research.dto.request;
 import com.web.labportalbackend.research.enums.ProjectStatus;
 import com.web.labportalbackend.research.enums.ResearchPriority;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
@@ -13,9 +12,6 @@ import java.time.LocalDate;
 @Getter
 @Setter
 public class CreateResearchProjectRequest {
-
-    @NotNull(message = "Lab ID is required")
-    private Long labId;
 
     @Size(max = 50, message = "Project code must not exceed 50 characters")
     private String code;
@@ -45,5 +41,6 @@ public class CreateResearchProjectRequest {
     @Size(max = 2000, message = "Evaluation criteria must not exceed 2000 characters")
     private String evaluationCriteria;
 
-    private ProjectStatus status = ProjectStatus.DRAFT;
+    /** Lifecycle status; null keeps the current one. It can only differ from DRAFT once the project is approved. */
+    private ProjectStatus status;
 }

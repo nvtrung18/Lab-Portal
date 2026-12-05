@@ -6,7 +6,6 @@ import { VALIDATION_MESSAGES } from '../../../shared/utils';
 import type { CreateResearchProjectPayload, ProjectStatus, ResearchPriority, ResearchProject } from '../types';
 
 interface CreateResearchProjectModalProps {
-  labId: number | null;
   project?: ResearchProject | null;
   isOpen: boolean;
   isSubmitting: boolean;
@@ -48,7 +47,6 @@ function toForm(project?: ResearchProject | null) {
 }
 
 export function CreateResearchProjectModal({
-  labId,
   project,
   isOpen,
   isSubmitting,
@@ -67,7 +65,7 @@ export function CreateResearchProjectModal({
     }
   }, [isOpen, project]);
 
-  if (!isOpen || !labId) {
+  if (!isOpen) {
     return null;
   }
 
@@ -79,6 +77,8 @@ export function CreateResearchProjectModal({
       : null;
   const canSubmit = trimmedTitle.length >= 3 && !dateError;
   const isEditing = Boolean(project);
+  // The lifecycle status only applies once the project has been approved; a draft is always "new".
+  const canEditStatus = project?.approvalStatus === 'APPROVED';
 
   return (
     <form
@@ -91,7 +91,6 @@ export function CreateResearchProjectModal({
           }
 
           onSubmit({
-            labId,
             code: form.code.trim() || undefined,
             title: trimmedTitle,
             researchDirection: form.researchDirection.trim() || undefined,
@@ -102,7 +101,7 @@ export function CreateResearchProjectModal({
             priority: form.priority,
             requiredProducts: form.requiredProducts.trim() || undefined,
             evaluationCriteria: form.evaluationCriteria.trim() || undefined,
-            status: form.status,
+            status: canEditStatus ? form.status : undefined,
           });
       }}
     >
@@ -210,7 +209,7 @@ export function CreateResearchProjectModal({
             {dateError ? <span className="mt-1 block text-xs text-red-600">{dateError}</span> : null}
           </label>
 
-          <label className="block text-sm font-medium text-slate-700">
+          {canEditStatus ? <label className="block text-sm font-medium text-slate-700">
             {t('research.project.status')}
             <select
               className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10"
@@ -223,7 +222,7 @@ export function CreateResearchProjectModal({
               <option value="COMPLETED">{t('research.project.completed')}</option>
               <option value="CANCELLED">{t('research.project.cancelled')}</option>
             </select>
-          </label>
+          </label> : null}
 
           <label className="block text-sm font-medium text-slate-700 sm:col-span-2">
             {t('research.project.requiredProducts')}

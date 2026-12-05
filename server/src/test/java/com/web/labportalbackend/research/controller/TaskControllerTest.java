@@ -209,13 +209,17 @@ class TaskControllerTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"ADMIN", "LEADER", "MEMBER", "LAB_STAFF"})
-    void createTaskCommentRejectsUnsupportedSystemRoles(String role) throws Exception {
+    void createTaskCommentLeavesTheDecisionToTheService(String role) throws Exception {
+        // The route only needs a signed-in user; who may comment is decided from the project, in the service.
+        when(taskCommentService.addComment(org.mockito.ArgumentMatchers.eq(20L), org.mockito.ArgumentMatchers.any()))
+                .thenThrow(new AccessDeniedException("Cannot comment on this task"));
+
         mockMvc.perform(apiPost("/research/tasks/{taskId}/comments", 20L)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"Valid\"}")
                         .with(user("unsupported").roles(role)))
                 .andExpect(status().isForbidden());
 
-        verifyNoInteractions(taskCommentService);
+        verify(taskCommentService).addComment(org.mockito.ArgumentMatchers.eq(20L), org.mockito.ArgumentMatchers.any());
     }
 
     @TestConfiguration
@@ -359,11 +363,14 @@ class TaskControllerTest {
     }
 
     @Test
-    void unsupportedSystemRoleIsForbidden() throws Exception {
+    void aUserOutsideTheProjectIsForbiddenByTheService() throws Exception {
+        when(taskBoardReadService.read(PROJECT_ID, null, null, null, null, null, false, false))
+                .thenThrow(new AccessDeniedException("Cannot access tasks for this project"));
+
         mockMvc.perform(boardRequest(PROJECT_ID).with(user("admin").roles("ADMIN")))
                 .andExpect(status().isForbidden());
 
-        verifyNoInteractions(taskBoardReadService);
+        verify(taskBoardReadService).read(PROJECT_ID, null, null, null, null, null, false, false);
     }
 
     @Test
@@ -449,14 +456,18 @@ class TaskControllerTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"STUDENT", "LEADER", "MEMBER", "ADMIN"})
-    void createResearchTaskRejectsNonManagerRoles(String role) throws Exception {
+    void createResearchTaskLeavesTheDecisionToTheService(String role) throws Exception {
+        // Only the lead or the secretary of the project may create an official task: the service checks it.
+        when(taskService.createResearchTask(org.mockito.ArgumentMatchers.any()))
+                .thenThrow(new AccessDeniedException("Only the project lead or secretary can create tasks"));
+
         mockMvc.perform(apiPost("/research/tasks")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"projectId\":123,\"title\":\"Official task\"}")
                         .with(user("actor").roles(role)))
                 .andExpect(status().isForbidden());
 
-        verifyNoInteractions(taskService);
+        verify(taskService).createResearchTask(org.mockito.ArgumentMatchers.any());
     }
 
     @Test
@@ -553,14 +564,17 @@ class TaskControllerTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"ADMIN", "MEMBER", "LEADER"})
-    void patchResearchTaskRejectsUnsupportedSystemRoles(String role) throws Exception {
+    void patchResearchTaskLeavesTheDecisionToTheService(String role) throws Exception {
+        when(taskService.patchResearchTask(org.mockito.ArgumentMatchers.eq(20L), org.mockito.ArgumentMatchers.any()))
+                .thenThrow(new AccessDeniedException("Cannot update task metadata"));
+
         mockMvc.perform(apiPatch("/research/tasks/{taskId}", 20L)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\":\"Task\"}")
                         .with(user("actor").roles(role)))
                 .andExpect(status().isForbidden());
 
-        verifyNoInteractions(taskService);
+        verify(taskService).patchResearchTask(org.mockito.ArgumentMatchers.eq(20L), org.mockito.ArgumentMatchers.any());
     }
 
     @Test
@@ -653,14 +667,17 @@ class TaskControllerTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"ADMIN", "LAB_STAFF", "RESEARCHER", "LEADER", "MEMBER"})
-    void canonicalStatusPatchRejectsUnsupportedRoles(String role) throws Exception {
+    void canonicalStatusPatchLeavesTheDecisionToTheService(String role) throws Exception {
+        when(taskService.patchResearchTaskStatus(org.mockito.ArgumentMatchers.eq(20L), org.mockito.ArgumentMatchers.any()))
+                .thenThrow(new AccessDeniedException("Actor may not update this task status"));
+
         mockMvc.perform(apiPatch("/research/tasks/{taskId}/status", 20L)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"IN_PROGRESS\"}")
                         .with(user("actor").roles(role)))
                 .andExpect(status().isForbidden());
 
-        verifyNoInteractions(taskService);
+        verify(taskService).patchResearchTaskStatus(org.mockito.ArgumentMatchers.eq(20L), org.mockito.ArgumentMatchers.any());
     }
 
     @Test
@@ -907,11 +924,13 @@ class TaskControllerTest {
     }
 
     @Test
-    void unsupportedSystemRoleCannotReachProjectBacklog() throws Exception {
+    void aUserOutsideTheProjectCannotReadItsBacklog() throws Exception {
+        when(taskBoardReadService.readBacklog(org.mockito.ArgumentMatchers.eq(PROJECT_ID),
+                org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt()))
+                .thenThrow(new AccessDeniedException("Cannot access tasks for this project"));
+
         mockMvc.perform(backlogRequest(PROJECT_ID).with(user("admin").roles("ADMIN")))
                 .andExpect(status().isForbidden());
-
-        verifyNoInteractions(taskBoardReadService);
     }
 
     @Test

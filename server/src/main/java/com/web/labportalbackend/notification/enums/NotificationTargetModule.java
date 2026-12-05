@@ -7,5 +7,8 @@ public enum NotificationTargetModule {
     AI,
     FACE,
     BOOKING,
-    CLEANING
+    CLEANING,
+    PROJECT,
+    APPLICATION,
+    ACCOUNT
 }

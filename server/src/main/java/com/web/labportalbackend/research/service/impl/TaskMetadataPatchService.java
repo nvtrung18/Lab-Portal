@@ -6,7 +6,7 @@ import com.web.labportalbackend.admin.audit.service.AuditLogService;
 import com.web.labportalbackend.auth.entity.User;
 import com.web.labportalbackend.auth.repository.UserRepository;
 import com.web.labportalbackend.common.exception.ResourceNotFoundException;
-import com.web.labportalbackend.lab.repository.LaboratoryRepository;
+import com.web.labportalbackend.research.security.ProjectAccessService;
 import com.web.labportalbackend.research.dto.request.PatchResearchTaskRequest;
 import com.web.labportalbackend.research.dto.response.TaskResponse;
 import com.web.labportalbackend.research.entity.GroupEntity;
@@ -45,7 +45,7 @@ public class TaskMetadataPatchService {
     private final MilestoneRepository milestoneRepository;
     private final UserRepository userRepository;
     private final GroupMemberRepository groupMemberRepository;
-    private final LaboratoryRepository laboratoryRepository;
+    private final ProjectAccessService projectAccessService;
     private final AuditLogService auditLogService;
     private final TaskActivityRecorder taskActivityRecorder;
 
@@ -54,9 +54,9 @@ public class TaskMetadataPatchService {
         validateRequiredPatchValues(request);
 
         User actor = getUsableCurrentUser();
-        ActorType actorType = resolveActorType(actor);
         TaskEntity current = taskRepository.findByIdAndDeletedFalseAndActiveTrue(taskId)
                 .orElseThrow(() -> new ResourceNotFoundException("Task", taskId));
+        ActorType actorType = resolveActorType(actor, current);
         authorize(actor, actorType, current);
         if (actorType == ActorType.LEADER && request.isGroupIdPresent()) {
             throw new AccessDeniedException("Leaders cannot change or resend task groupId");
@@ -132,8 +132,12 @@ public class TaskMetadataPatchService {
                 .orElseThrow(() -> new AccessDeniedException("Authenticated user is inactive or deleted"));
     }
 
-    private ActorType resolveActorType(User actor) {
-        if (actor.hasRole("LAB_MANAGER")) {
+    /** MANAGER: lead or secretary of the task's project. LEADER: any other student (checked as group leader). */
+    private ActorType resolveActorType(User actor, TaskEntity task) {
+        if (task.getProjectId() != null
+                && projectRepository.findByIdAndDeletedFalseAndActiveTrue(task.getProjectId())
+                        .filter(project -> projectAccessService.canManage(actor, project))
+                        .isPresent()) {
             return ActorType.MANAGER;
         }
         if (actor.hasRole("STUDENT")) {
@@ -146,10 +150,8 @@ public class TaskMetadataPatchService {
         assertUsableTask(task);
         if (actorType == ActorType.MANAGER) {
             ProjectEntity project = loadProject(task.getProjectId());
-            if (project.getLab() == null || project.getLab().getId() == null
-                    || !laboratoryRepository.existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(
-                    project.getLab().getId(), actor.getId())) {
-                throw new AccessDeniedException("Cannot update task metadata outside the managed lab");
+            if (!projectAccessService.canManage(actor, project)) {
+                throw new AccessDeniedException("Cannot update task metadata outside the managed project");
             }
             return;
         }

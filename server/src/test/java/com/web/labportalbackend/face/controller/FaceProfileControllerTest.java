@@ -101,7 +101,7 @@ class FaceProfileControllerTest {
                         null, Instant.parse("2026-08-31T00:00:00Z")));
 
         mockMvc.perform(post("/api/face/check-in").contextPath("/api")
-                        .with(csrf()).with(user("manager").roles("LAB_MANAGER"))
+                        .with(csrf()).with(user("manager").roles("FACILITY_MANAGER"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"slotId":21,"imageBase64":"aW1hZ2U=","contentType":"image/jpeg",

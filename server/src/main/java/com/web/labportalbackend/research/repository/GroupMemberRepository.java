@@ -32,6 +32,24 @@ public interface GroupMemberRepository extends JpaRepository<GroupMemberEntity, 
             """)
     List<Long> findActiveLeaderUserIdsForProposalNotification(@Param("groupId") Long groupId);
 
+    /** Active leaders of an active group, as users (the report notifications need their email address). */
+    @Query("""
+            SELECT DISTINCT u
+            FROM GroupMemberEntity gm
+            JOIN gm.group g
+            JOIN gm.user u
+            WHERE g.id = :groupId
+              AND gm.role = com.web.labportalbackend.research.enums.GroupRole.LEADER
+              AND gm.active = true
+              AND gm.deleted = false
+              AND g.active = true
+              AND g.deleted = false
+              AND u.active = true
+              AND u.deleted = false
+              AND u.status = com.web.labportalbackend.common.enums.UserStatus.ACTIVE
+            """)
+    List<com.web.labportalbackend.auth.entity.User> findActiveLeaderUsersByGroupId(@Param("groupId") Long groupId);
+
     @Lock(LockModeType.PESSIMISTIC_READ)
     @Query("""
             SELECT gm

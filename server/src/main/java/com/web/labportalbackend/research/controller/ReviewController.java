@@ -32,7 +32,7 @@ public class ReviewController {
 
     @PostMapping("/reports/{id}/comments")
     @Operation(summary = "Add comment to report")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER', 'STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<CommentResponse>> addComment(
             @PathVariable Long id,
             @Valid @RequestBody CreateCommentRequest request,
@@ -46,7 +46,7 @@ public class ReviewController {
 
     @GetMapping("/reports/{id}/comments")
     @Operation(summary = "Get comments by report")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER', 'STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<List<CommentResponse>>> getCommentsByReport(
             @PathVariable Long id,
             Authentication authentication

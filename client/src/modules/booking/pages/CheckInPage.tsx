@@ -1,15 +1,16 @@
 import type { IScannerControls } from '@zxing/browser';
 import { useQuery } from '@tanstack/react-query';
 import axios from 'axios';
-import { CheckCircle2, Clock3, Keyboard, QrCode, ScanFace } from 'lucide-react';
+import { CheckCircle2, Clock3, QrCode, ScanFace, X } from 'lucide-react';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import type { Response } from '../../../shared/types';
 import { queryKeys } from '../../../shared/api';
-import { Button, EmptyState, ErrorState, Modal, ResponsiveTable } from '../../../shared/components';
+import { Badge, Button, CameraStage, EmptyState, ErrorState, Modal, PageHeader, ResponsiveTable } from '../../../shared/components';
 import { translateBackendMessage, useI18n } from '../../../shared/i18n';
 import { cameraErrorMessage } from '../../../shared/utils';
+import { Avatar, DetailTabs, SectionCard } from '../../research/components/DetailKit';
 import { useOperationalLogs } from '../../operations/hooks';
 import type { FaceCheckinLog } from '../../operations/types';
 import { ManagerFaceCheckinPanel } from '../../face/components/ManagerFaceCheckinPanel';
@@ -24,6 +25,12 @@ const faceResultKeys: Record<string, string> = {
   SUCCESS: 'common.success',
   FAILED: 'operations.failed',
   DENIED: 'operations.denied',
+};
+
+const faceResultVariants: Record<string, 'success' | 'danger' | 'warning'> = {
+  SUCCESS: 'success',
+  FAILED: 'danger',
+  DENIED: 'warning',
 };
 
 const faceFailureKeys: Record<string, string> = {
@@ -208,94 +215,104 @@ export function CheckInPage() {
   );
 
   return (
-    <div className="mx-auto max-w-7xl">
-      <section className="rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800 sm:p-6">
-        <div>
-          <p className="text-sm font-semibold text-blue-700 dark:text-blue-300">{t('layout.managerPortal')}</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950 dark:text-white">{t('checkin.title')}</h1>
-        </div>
+    <div className="mx-auto max-w-7xl space-y-6">
+      <PageHeader
+        actions={(
+          <p className="inline-flex w-fit items-center gap-2 rounded-xl bg-teal-50 px-3 py-2 text-sm font-medium text-teal-900 dark:bg-teal-950/40 dark:text-teal-100">
+            <Clock3 aria-hidden="true" className="h-4 w-4 shrink-0" />{t('manager.checkinWindow')}
+          </p>
+        )}
+        icon={ScanFace}
+        title={t('checkin.title')}
+      />
 
-        <div className="mt-5 flex items-start gap-3 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100">
-          <Clock3 aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0" />
-          <div><p className="font-semibold">{t('manager.checkinWindow')}</p></div>
-        </div>
+      <DetailTabs
+        active={activeTab}
+        label={t('checkin.managerTabs')}
+        onChange={(id) => { stopCamera(); setActiveTab(id); }}
+        tabs={[
+          { value: 'FACE', label: t('checkin.tabFace') },
+          { value: 'QR', label: t('checkin.tabQr') },
+          { value: 'MANUAL', label: t('checkin.tabManual') },
+        ]}
+      />
 
-        <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:flex-wrap" role="tablist" aria-label={t('checkin.managerTabs')}>
-          {([
-            { id: 'FACE' as const, label: t('checkin.tabFace'), icon: ScanFace },
-            { id: 'QR' as const, label: t('checkin.tabQr'), icon: QrCode },
-            { id: 'MANUAL' as const, label: t('checkin.tabManual'), icon: Keyboard },
-          ]).map(({ id, label, icon: Icon }) => <button aria-selected={activeTab === id} className={activeTab === id ? 'flex min-h-11 w-full items-center justify-center gap-2 rounded-md bg-slate-900 px-4 text-sm font-semibold text-white shadow-sm dark:bg-white dark:text-slate-950 sm:w-auto' : 'flex min-h-11 w-full items-center justify-center gap-2 rounded-md border border-slate-300 px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 sm:w-auto'} key={id} role="tab" type="button" onClick={() => { stopCamera(); setActiveTab(id); }}><Icon aria-hidden="true" className="h-4 w-4" />{label}</button>)}
-        </div>
-
+      <div className="space-y-6">
         {lastSuccess ? (
-          <div className="mt-5 flex items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100" role="status">
+          <div className="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100" role="status">
             <CheckCircle2 aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0" />
-            <div><p className="font-semibold">{t('checkin.successWithMethod', undefined, { method: lastSuccess.method === 'FACE' ? t('checkin.tabFace') : lastSuccess.method === 'QR' ? 'QR' : t('checkin.tabManual') })}</p><p className="mt-1">{t('checkin.successDetail', undefined, { bookingId: String(lastSuccess.bookingId), student: lastSuccess.studentName ?? lastSuccess.booking?.studentName ?? lastSuccess.booking?.studentEmail ?? `${t('common.user')} #${lastSuccess.booking?.userId ?? ''}` })}</p></div>
+            <div className="min-w-0 flex-1"><p className="font-semibold">{t('checkin.successWithMethod', undefined, { method: lastSuccess.method === 'FACE' ? t('checkin.tabFace') : lastSuccess.method === 'QR' ? 'QR' : t('checkin.tabManual') })}</p><p className="mt-1">{t('checkin.successDetail', undefined, { bookingId: String(lastSuccess.bookingId), student: lastSuccess.studentName ?? lastSuccess.booking?.studentName ?? lastSuccess.booking?.studentEmail ?? `${t('common.user')} #${lastSuccess.booking?.userId ?? ''}` })}</p></div>
+            <button aria-label={t('common.close')} className="-m-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg hover:bg-emerald-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:hover:bg-emerald-900/50" onClick={() => setLastSuccess(null)} type="button"><X aria-hidden="true" className="h-4 w-4" /></button>
           </div>
         ) : null}
 
-        {activeTab === 'QR' ? <><section className="mt-6 rounded-lg border border-blue-200 bg-blue-50 p-4">
-          <h2 className="font-semibold text-slate-950">{t('checkin.qrPendingRequests')}</h2>
-          {qrRequests.isLoading ? <p className="mt-4 text-sm text-slate-500">{t('common.loading')}</p> : qrRequests.isError ? <ErrorState className="mt-4" onRetry={() => void qrRequests.refetch()}>{t('checkin.qrLoadFailed')}</ErrorState> : !qrRequests.data?.length ? <EmptyState className="mt-4">{t('checkin.qrEmptyPending')}</EmptyState> : (
-            <div className="mt-4 space-y-3">{qrRequests.data.map((request) => (
-              <article className="rounded-md border border-blue-200 bg-white p-4" key={request.requestId}>
-                <p className="font-semibold text-slate-900">{request.studentName ?? `${t('common.user')} #${request.studentId}`} · {t('checkin.bookingLabel')} #{request.bookingId}</p>
-                <p className="mt-1 break-words text-sm text-slate-700">{t('checkin.reason')}: {getCheckinQrReasonLabel(request.fallbackReason, request.reason, locale)}</p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <Button disabled={reviewQrRequest.isPending} onClick={() => reviewQrRequest.mutate({ requestId: request.requestId, approved: true })}>{t('checkin.approveAndIssueQr')}</Button>
-                  <Button disabled={reviewQrRequest.isPending} variant="danger" onClick={() => reviewQrRequest.mutate({ requestId: request.requestId, approved: false })}>{t('common.reject')}</Button>
-                </div>
-              </article>
-            ))}</div>
-          )}
-        </section><div className="mt-6 rounded-lg border border-slate-200 bg-slate-50 p-4">
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <button
-              className="min-h-11 w-full rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 disabled:bg-slate-400 sm:w-auto"
-              disabled={confirmCheckIn.isPending || isCameraActive}
-              type="button"
-              onClick={startCamera}
-            >
-              {isCameraActive ? t('checkin.scanningQr') : t('checkin.openQrCamera')}
-            </button>
+        {activeTab === 'QR' ? <>
+          <div className="grid items-stretch gap-5 lg:grid-cols-2">
+            <SectionCard title={t('checkin.tabQr')}>
+              <div className="flex flex-col items-center gap-4 rounded-xl border border-dashed border-slate-300 px-4 py-8 text-center dark:border-slate-700">
+                <span aria-hidden="true" className="app-icon-badge flex h-14 w-14 items-center justify-center rounded-2xl"><QrCode className="h-7 w-7" /></span>
+                <Button disabled={confirmCheckIn.isPending || isCameraActive} onClick={startCamera} type="button">
+                  {isCameraActive ? t('checkin.scanningQr') : t('checkin.openQrCamera')}
+                </Button>
+              </div>
+              {cameraError && !qrCameraDialogOpen ? <p className="mt-3 text-sm font-medium text-amber-700 dark:text-amber-300" role="alert">{cameraError}</p> : null}
+            </SectionCard>
+
+            <SectionCard title={t('checkin.fallbackCode')}>
+              <form className="space-y-4" onSubmit={handleSubmit}>
+                <label className="sr-only" htmlFor="checkin-token">{t('checkin.fallbackCode')}</label>
+                <textarea
+                  id="checkin-token"
+                  className="min-h-32 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-900 outline-none transition focus:border-slate-900 focus:ring-2 focus:ring-slate-200 dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:focus:ring-slate-700"
+                  placeholder={t('checkin.tokenPlaceholder')}
+                  value={token}
+                  onChange={(event) => setToken(event.target.value)}
+                />
+                {error ? (
+                  <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-3 text-sm font-semibold text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200" role="alert">{error}</div>
+                ) : null}
+                <Button className="w-full sm:w-auto" loading={confirmCheckIn.isPending} loadingText={t('checkin.confirming')} type="submit">{t('common.confirm')}</Button>
+              </form>
+            </SectionCard>
           </div>
-          {cameraError && !qrCameraDialogOpen ? <p className="mt-3 text-sm font-medium text-amber-700">{cameraError}</p> : null}
-        </div>
 
-        <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
-          <label className="block text-sm font-semibold text-slate-700" htmlFor="checkin-token">
-            {t('checkin.fallbackCode')}
-          </label>
-          <textarea
-            id="checkin-token"
-            className="min-h-24 w-full rounded-md border border-slate-300 px-3 py-2 text-base text-slate-900 outline-none transition focus:border-slate-900 focus:ring-2 focus:ring-slate-200"
-            placeholder={t('checkin.tokenPlaceholder')}
-            value={token}
-            onChange={(event) => setToken(event.target.value)}
-          />
-
-          {error ? (
-            <div className="rounded-md border border-red-200 bg-red-50 px-3 py-3 text-sm font-semibold text-red-700">
-              {error}
-            </div>
-          ) : null}
-
-          <button
-            className="min-h-11 w-full rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 disabled:cursor-not-allowed disabled:bg-slate-400 sm:w-auto"
-            disabled={confirmCheckIn.isPending}
-            type="submit"
+          <SectionCard
+            action={qrRequests.data?.length ? <Badge variant="warning">{qrRequests.data.length}</Badge> : undefined}
+            title={t('checkin.qrPendingRequests')}
           >
-            {confirmCheckIn.isPending ? t('checkin.confirming') : t('common.confirm')}
-          </button>
-        </form>
+            {qrRequests.isLoading ? <div aria-busy="true" className="h-20 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800" /> : qrRequests.isError ? <ErrorState onRetry={() => void qrRequests.refetch()}>{t('checkin.qrLoadFailed')}</ErrorState> : !qrRequests.data?.length ? <EmptyState>{t('checkin.qrEmptyPending')}</EmptyState> : (
+              <ul className="grid gap-3 lg:grid-cols-2">{qrRequests.data.map((request) => {
+                const name = request.studentName ?? `${t('common.user')} #${request.studentId}`;
+                return (
+                  <li className="flex min-w-0 flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50/50 p-4 dark:border-amber-900/60 dark:bg-amber-950/10" key={request.requestId}>
+                    <div className="flex items-start gap-3">
+                      <Avatar name={name} />
+                      <div className="min-w-0">
+                        <p className="break-words font-semibold text-slate-950 dark:text-white">{name}</p>
+                        <p className="text-sm text-slate-600 dark:text-slate-300">{t('checkin.bookingLabel')} #{request.bookingId}</p>
+                        <p className="mt-1 break-words text-sm text-slate-700 dark:text-slate-200">{t('checkin.reason')}: {getCheckinQrReasonLabel(request.fallbackReason, request.reason, locale)}</p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap justify-end gap-2">
+                      <Button disabled={reviewQrRequest.isPending} size="sm" variant="dangerOutline" onClick={() => reviewQrRequest.mutate({ requestId: request.requestId, approved: false })}>{t('common.reject')}</Button>
+                      <Button disabled={reviewQrRequest.isPending} size="sm" onClick={() => reviewQrRequest.mutate({ requestId: request.requestId, approved: true })}>{t('checkin.approveAndIssueQr')}</Button>
+                    </div>
+                  </li>
+                );
+              })}</ul>
+            )}
+          </SectionCard>
         </> : null}
 
-        {activeTab === 'FACE' ? <section className="mt-6" role="tabpanel">
-          <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold text-slate-950">{t('face.managerResultTitle')}</h2><div className="flex flex-wrap gap-2"><Button type="button" variant="outline" onClick={() => void faceLogs.refetch()}>{t('common.retry')}</Button><Link className="app-button-link text-sm font-semibold" to="/app/operational-logs">{t('checkin.viewAllLogs')}</Link></div></div>
-          <ManagerFaceCheckinPanel onCompleted={(result) => { if (result.bookingId !== null) setLastSuccess({ method: 'FACE', bookingId: result.bookingId, studentName: result.studentName }); void faceLogs.refetch(); }} />
-          <h3 className="mt-8 text-base font-semibold text-slate-950">{t('checkin.recentFaceLogs')}</h3>
-          {faceLogs.isLoading ? <div className="mt-4 h-28 animate-pulse rounded bg-slate-100" /> : faceLogs.isError ? <ErrorState className="mt-4" onRetry={() => void faceLogs.refetch()}>{t('checkin.logsLoadFailed')}</ErrorState> : faceAttempts.length === 0 ? <EmptyState className="mt-4">{t('checkin.logsEmpty')}</EmptyState> : (
+        {activeTab === 'FACE' ? <div className="space-y-6" role="tabpanel">
+          <SectionCard title={t('face.managerResultTitle')}>
+            <ManagerFaceCheckinPanel onCompleted={(result) => { if (result.bookingId !== null) setLastSuccess({ method: 'FACE', bookingId: result.bookingId, studentName: result.studentName }); void faceLogs.refetch(); }} />
+          </SectionCard>
+          <SectionCard
+            action={<div className="flex flex-wrap gap-2"><Button size="sm" type="button" variant="outline" onClick={() => void faceLogs.refetch()}>{t('common.retry')}</Button><Link className="app-button app-button-outline inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-[var(--lab-brand-radius)] border px-3 py-1 text-xs font-semibold" to="/app/operational-logs">{t('checkin.viewAllLogs')}</Link></div>}
+            title={t('checkin.recentFaceLogs')}
+          >
+          {faceLogs.isLoading ? <div aria-busy="true" className="h-28 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800" /> : faceLogs.isError ? <ErrorState onRetry={() => void faceLogs.refetch()}>{t('checkin.logsLoadFailed')}</ErrorState> : faceAttempts.length === 0 ? <EmptyState>{t('checkin.logsEmpty')}</EmptyState> : (
             <>
               <div className="mt-4 space-y-3 md:hidden">
                 {faceAttempts.map((attempt) => (
@@ -303,18 +320,19 @@ export function CheckInPage() {
                     <p className="break-words font-semibold text-slate-950">#{attempt.bookingId} · {attempt.studentName ?? `${t('common.user')} #${attempt.userId}`}</p>
                     <dl className="mt-3 space-y-2">
                       <div><dt className="text-slate-500">{t('operations.time')}</dt><dd className="mt-1 text-slate-800">{new Date(attempt.createdAt).toLocaleString(locale === 'en' ? 'en-US' : 'vi-VN')}</dd></div>
-                      <div><dt className="text-slate-500">{t('operations.result')}</dt><dd className="mt-1 text-slate-800">{t(faceResultKeys[attempt.result] ?? '', attempt.result)}</dd></div>
+                      <div><dt className="text-slate-500">{t('operations.result')}</dt><dd className="mt-1"><Badge variant={faceResultVariants[attempt.result] ?? 'neutral'}>{t(faceResultKeys[attempt.result] ?? '', attempt.result)}</Badge></dd></div>
                       <div><dt className="text-slate-500">{t('operations.safeDetail')}</dt><dd className="mt-1 break-words text-slate-800">{attempt.failureReason ? t(faceFailureKeys[attempt.failureReason] ?? '', attempt.failureReason) : t('operations.noFailure')}</dd></div>
                     </dl>
                   </article>
                 ))}
               </div>
-              <ResponsiveTable className="mt-4 hidden md:block"><table className="w-full min-w-[720px] text-left text-sm"><thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold tracking-normal text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300"><tr><th className="px-4 py-3 font-semibold">{t('operations.time')}</th><th className="px-4 py-3 font-semibold">{t('operations.bookingId')}</th><th className="px-4 py-3 font-semibold">{t('layout.studentRole')}</th><th className="px-4 py-3 font-semibold">{t('operations.result')}</th><th className="px-4 py-3 font-semibold">{t('operations.safeDetail')}</th></tr></thead><tbody className="divide-y divide-slate-200">{faceAttempts.map((attempt) => <tr key={attempt.id}><td className="whitespace-nowrap px-4 py-3">{new Date(attempt.createdAt).toLocaleString(locale === 'en' ? 'en-US' : 'vi-VN')}</td><td className="px-4 py-3 font-medium">#{attempt.bookingId}</td><td className="px-4 py-3">{attempt.studentName ?? `${t('common.user')} #${attempt.userId}`}</td><td className="px-4 py-3">{t(faceResultKeys[attempt.result] ?? '', attempt.result)}</td><td className="px-4 py-3">{attempt.failureReason ? t(faceFailureKeys[attempt.failureReason] ?? '', attempt.failureReason) : t('operations.noFailure')}</td></tr>)}</tbody></table></ResponsiveTable>
+              <ResponsiveTable className="mt-4 hidden md:block"><table className="w-full min-w-[720px] text-left text-sm"><thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold tracking-normal text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300"><tr><th className="px-4 py-3 font-semibold">{t('operations.time')}</th><th className="px-4 py-3 font-semibold">{t('operations.bookingId')}</th><th className="px-4 py-3 font-semibold">{t('layout.studentRole')}</th><th className="px-4 py-3 font-semibold">{t('operations.result')}</th><th className="px-4 py-3 font-semibold">{t('operations.safeDetail')}</th></tr></thead><tbody className="divide-y divide-slate-200">{faceAttempts.map((attempt) => <tr key={attempt.id}><td className="whitespace-nowrap px-4 py-3">{new Date(attempt.createdAt).toLocaleString(locale === 'en' ? 'en-US' : 'vi-VN')}</td><td className="px-4 py-3 font-medium">#{attempt.bookingId}</td><td className="px-4 py-3">{attempt.studentName ?? `${t('common.user')} #${attempt.userId}`}</td><td className="px-4 py-3"><Badge variant={faceResultVariants[attempt.result] ?? 'neutral'}>{t(faceResultKeys[attempt.result] ?? '', attempt.result)}</Badge></td><td className="px-4 py-3">{attempt.failureReason ? t(faceFailureKeys[attempt.failureReason] ?? '', attempt.failureReason) : t('operations.noFailure')}</td></tr>)}</tbody></table></ResponsiveTable>
             </>
           )}
-        </section> : null}
+          </SectionCard>
+        </div> : null}
 
-        {activeTab === 'MANUAL' ? <section className="mt-6 rounded-lg border border-amber-200 bg-amber-50 p-6 dark:border-amber-900 dark:bg-amber-950/30" role="tabpanel">
+        {activeTab === 'MANUAL' ? <section className="app-surface-elevated rounded-2xl border-l-4 !border-l-amber-400 p-5 sm:p-6" role="tabpanel">
           <p className="text-sm font-semibold tracking-normal text-amber-700 dark:text-amber-300">{t('checkin.controlledFallback')}</p>
           <h2 className="mt-1 text-xl font-semibold text-slate-950 dark:text-white">{t('checkin.manualTitle')}</h2>
           {candidates.isError ? <ErrorState className="mt-5" onRetry={() => void candidates.refetch()}>{t('checkin.bookingWindowLoadFailed')}</ErrorState> : null}
@@ -325,7 +343,7 @@ export function CheckInPage() {
             <Button className="sm:col-span-2 sm:justify-self-start" loading={manualCheckIn.isPending} loadingText={t('checkin.confirming')} type="submit" variant="danger">{t('checkin.confirmManual')}</Button>
           </form>
         </section> : null}
-      </section>
+      </div>
 
       <Modal
         backdropBlur
@@ -334,23 +352,32 @@ export function CheckInPage() {
         closeOnEscape
         isOpen={qrCameraDialogOpen}
         onClose={closeQrCameraDialog}
-        size={lastSuccess?.method === 'QR' ? 'lg' : '2xl'}
+        size={lastSuccess?.method === 'QR' ? 'md' : 'xl'}
         title={lastSuccess?.method === 'QR' ? t('checkin.qrScanResult') : t('checkin.qrCameraTitle')}
       >
         {lastSuccess?.method === 'QR' ? (
           <div className="flex flex-col items-center py-8 text-center" role="status">
-            <span className="flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-700"><CheckCircle2 aria-hidden="true" className="h-9 w-9" /></span>
-            <h3 className="mt-4 text-xl font-semibold text-slate-950">{t('face.managerSuccessTitle')}</h3>
-            <p className="mt-2 text-sm text-slate-600">{t('checkin.successDetail', undefined, { bookingId: String(lastSuccess.bookingId), student: lastSuccess.booking?.studentName ?? lastSuccess.booking?.studentEmail ?? `${t('common.user')} #${lastSuccess.booking?.userId ?? ''}` })}</p>
+            <span className="flex h-20 w-20 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 ring-8 ring-emerald-50 dark:bg-emerald-900/50 dark:text-emerald-300 dark:ring-emerald-950"><CheckCircle2 aria-hidden="true" className="h-10 w-10" /></span>
+            <h3 className="mt-5 text-xl font-semibold text-slate-950 dark:text-white">{t('face.managerSuccessTitle')}</h3>
+            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{t('checkin.successDetail', undefined, { bookingId: String(lastSuccess.bookingId), student: lastSuccess.booking?.studentName ?? lastSuccess.booking?.studentEmail ?? `${t('common.user')} #${lastSuccess.booking?.userId ?? ''}` })}</p>
             <Button className="mt-6" type="button" onClick={closeQrCameraDialog}>{t('common.confirm')}</Button>
           </div>
         ) : (
-          <div className="mx-auto w-full max-w-4xl">
-            <div className="relative mx-auto aspect-[3/4] w-full overflow-hidden rounded-md bg-slate-950 sm:aspect-video">
-              <video ref={videoRef} autoPlay className="h-full w-full object-cover" muted playsInline aria-label={t('checkin.qrCameraTitle')} />
-              <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 aspect-square w-[68%] -translate-x-1/2 -translate-y-1/2 rounded-lg border-2 border-white shadow-[0_0_0_999px_rgba(15,23,42,0.35)] sm:w-[58%]" />
-              <p className="absolute inset-x-3 bottom-3 rounded bg-slate-950/80 px-3 py-2 text-center text-sm font-semibold text-white" aria-live="polite">{confirmCheckIn.isPending ? t('checkin.qrReadConfirming') : isCameraActive ? t('checkin.searchingQr') : t('checkin.cameraStopped')}</p>
-              {cameraError || error ? <p className="absolute inset-x-3 top-3 rounded bg-red-700/90 px-3 py-2 text-center text-sm font-medium text-white" role="alert">{cameraError || error}</p> : null}
+          <div className="space-y-4">
+            <p className="text-center text-sm text-slate-600 dark:text-slate-300">{t('checkin.qrCameraSubtitle')}</p>
+            <CameraStage
+              active={isCameraActive || confirmCheckIn.isPending}
+              error={cameraError || error || undefined}
+              placeholder={<><QrCode aria-hidden="true" className="h-14 w-14" /><p className="text-sm">{t('checkin.cameraStopped')}</p></>}
+              shape="square"
+              status={confirmCheckIn.isPending ? t('checkin.qrReadConfirming') : isCameraActive ? t('checkin.searchingQr') : t('checkin.cameraStopped')}
+              tone={confirmCheckIn.isPending ? 'busy' : 'guide'}
+            >
+              <video ref={videoRef} autoPlay controlsList="nodownload nofullscreen noremoteplayback" disablePictureInPicture muted playsInline aria-label={t('checkin.qrCameraTitle')} />
+            </CameraStage>
+            <div className="flex flex-wrap justify-end gap-2">
+              {!isCameraActive && !confirmCheckIn.isPending ? <Button onClick={startCamera} type="button">{t('common.retry')}</Button> : null}
+              <Button disabled={confirmCheckIn.isPending} onClick={closeQrCameraDialog} type="button" variant="secondary">{t('common.cancel')}</Button>
             </div>
           </div>
         )}

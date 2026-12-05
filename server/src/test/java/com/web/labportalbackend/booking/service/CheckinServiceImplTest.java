@@ -75,6 +75,8 @@ class CheckinServiceImplTest {
     private final AuditLogService auditLogService = mock(AuditLogService.class);
     private final NotificationEmitter notificationEmitter = mock(NotificationEmitter.class);
     private final BookingOutboxService bookingOutboxService = mock(BookingOutboxService.class);
+    private final com.web.labportalbackend.common.email.AfterCommitEmailSender emailSender =
+            mock(com.web.labportalbackend.common.email.AfterCommitEmailSender.class);
     private final User actor = mock(User.class);
     private final User student = mock(User.class);
     private final Laboratory lab = mock(Laboratory.class);
@@ -87,7 +89,8 @@ class CheckinServiceImplTest {
         service = new CheckinServiceImpl(bookingRepository, userRepository, laboratoryRepository,
                 redisTemplate, new CheckinWindowPolicy(systemConfigService), fallbackPolicy,
                 logRepository, networkRepository, selfCheckinLogRepository,
-                auditLogService, notificationEmitter, bookingOutboxService);
+                auditLogService, notificationEmitter, bookingOutboxService,
+                com.web.labportalbackend.lab.security.TestFacilityAccess.service(student), emailSender);
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         when(redisTemplate.opsForSet()).thenReturn(setOperations);
         when(userRepository.findByUsername("actor")).thenReturn(Optional.of(actor));
@@ -135,7 +138,7 @@ class CheckinServiceImplTest {
     @Test
     void approvedQrTokenRemainsAvailableUntilTheLabSessionEnds() {
         when(actor.hasRole("LAB_MANAGER")).thenReturn(true);
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(3L)).thenReturn(Optional.of(lab));
+        when(laboratoryRepository.findFirstByDeletedFalseOrderByIdAsc()).thenReturn(Optional.of(lab));
         Instant sessionEndsAt = Instant.now().plus(Duration.ofHours(2));
         String encodedReason = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString("Camera unavailable".getBytes(StandardCharsets.UTF_8));
@@ -155,7 +158,7 @@ class CheckinServiceImplTest {
     @Test
     void qrConfirmationRechecksPolicyAndWritesAuditTrail() {
         when(actor.hasRole("LAB_MANAGER")).thenReturn(true);
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(3L)).thenReturn(Optional.of(lab));
+        when(laboratoryRepository.findFirstByDeletedFalseOrderByIdAsc()).thenReturn(Optional.of(lab));
         String encodedReason = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString("FACE_SERVICE_UNAVAILABLE".getBytes(StandardCharsets.UTF_8));
         when(valueOperations.get("checkin:token:qr-token"))
@@ -187,7 +190,7 @@ class CheckinServiceImplTest {
     @Test
     void approvedQrCanBeUsedAfterTheNormalCheckinWindowUntilSessionEnd() {
         when(actor.hasRole("LAB_MANAGER")).thenReturn(true);
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(3L)).thenReturn(Optional.of(lab));
+        when(laboratoryRepository.findFirstByDeletedFalseOrderByIdAsc()).thenReturn(Optional.of(lab));
         when(booking.getStartTime()).thenReturn(Instant.now().minus(Duration.ofMinutes(30)));
         when(booking.getEndTime()).thenReturn(Instant.now().plus(Duration.ofHours(1)));
         String encodedReason = Base64.getUrlEncoder().withoutPadding()
@@ -205,7 +208,7 @@ class CheckinServiceImplTest {
     @Test
     void qrReviewNotifiesTheRequestingStudent() {
         when(actor.hasRole("LAB_MANAGER")).thenReturn(true);
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(3L)).thenReturn(Optional.of(lab));
+        when(laboratoryRepository.findFirstByDeletedFalseOrderByIdAsc()).thenReturn(Optional.of(lab));
         Instant expiresAt = Instant.now().plusSeconds(300);
         String encodedReason = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString("Camera unavailable".getBytes(StandardCharsets.UTF_8));
@@ -213,10 +216,15 @@ class CheckinServiceImplTest {
                 .thenReturn("11|7|5|FACE_SERVICE_UNAVAILABLE|" + encodedReason
                         + "|PENDING||" + expiresAt);
 
+        when(student.getEmail()).thenReturn("student@test.com");
+        when(userRepository.findById(7L)).thenReturn(Optional.of(student));
+
         service.reviewQrRequestByCurrentManager("req-1", false);
 
         verify(notificationEmitter).emit(eq(7L), eq(NotificationEventType.QR_CHECKIN_REVIEWED),
                 anyString(), anyString(), eq(NotificationTargetModule.FACE), eq(11L), eq(null));
+        // The outcome also reaches the student by email.
+        verify(emailSender).send(eq(List.of("student@test.com")), anyString(), anyString());
     }
 
     @Test
@@ -240,12 +248,9 @@ class CheckinServiceImplTest {
     }
 
     @Test
-    void manualCheckinRequiresManagerLabScope() {
-        when(actor.hasRole("LAB_MANAGER")).thenReturn(true);
-        Laboratory anotherLab = mock(Laboratory.class);
-        when(lab.getId()).thenReturn(5L);
-        when(anotherLab.getId()).thenReturn(6L);
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(3L)).thenReturn(Optional.of(anotherLab));
+    void manualCheckinRequiresAFacilityManager() {
+        // A user without the facility-manager (or admin) role is refused, whatever laboratory is involved.
+        when(actor.hasRole("LAB_MANAGER")).thenReturn(false);
 
         assertThrows(AccessDeniedException.class,
                 () -> service.manualCheckinByCurrentManager(11L, "Camera outage"));
@@ -257,7 +262,7 @@ class CheckinServiceImplTest {
     @Test
     void manualCheckinRecordsNormalizedReasonAndAudit() {
         when(actor.hasRole("LAB_MANAGER")).thenReturn(true);
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(3L)).thenReturn(Optional.of(lab));
+        when(laboratoryRepository.findFirstByDeletedFalseOrderByIdAsc()).thenReturn(Optional.of(lab));
 
         service.manualCheckinByCurrentManager(11L, "  Camera maintenance  ");
 

@@ -55,7 +55,8 @@ class BookingServiceImplTest {
                 laboratoryRepository,
                 mock(SystemConfigService.class),
                 notificationEmitter,
-                outboxService
+                outboxService,
+                com.web.labportalbackend.lab.security.TestFacilityAccess.service()
         );
 
         User manager = mock(User.class);

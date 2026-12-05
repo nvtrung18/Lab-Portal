@@ -19,30 +19,34 @@ public interface ApplicationRepository extends JpaRepository<Application, Long> 
      * Find if a user has already applied to a specific laboratory.
      * Checks for non-deleted applications only.
      */
-    Optional<Application> findByUserIdAndLaboratoryIdAndDeletedFalse(Long userId, Long labId);
+    Optional<Application> findByUserIdAndProjectIdAndDeletedFalse(Long userId, Long projectId);
 
     /**
      * Find the latest application for a user and laboratory.
      */
-    Optional<Application> findTopByUserIdAndLaboratoryIdAndDeletedFalseOrderByCreatedAtDesc(Long userId, Long labId);
+    Optional<Application> findTopByUserIdAndProjectIdAndDeletedFalseOrderByCreatedAtDesc(Long userId, Long projectId);
 
     /**
      * Check if user has existing (non-deleted) application for a lab.
      */
-    boolean existsByUserIdAndLaboratoryIdAndDeletedFalse(Long userId, Long labId);
+    boolean existsByUserIdAndProjectIdAndDeletedFalse(Long userId, Long projectId);
 
     /**
      * Check if user has an application with a specific status for a lab.
      */
-    boolean existsByUserIdAndLaboratoryIdAndStatusAndDeletedFalse(
+    boolean existsByUserIdAndProjectIdAndStatusAndDeletedFalse(
             Long userId,
-            Long labId,
+            Long projectId,
             ApplicationStatus status);
 
     /**
      * Find all applications for a specific laboratory.
      */
-    List<Application> findByLaboratoryIdAndDeletedFalse(Long labId);
+    List<Application> findByProjectIdAndDeletedFalse(Long projectId);
+
+    /** Applications to the projects the given user leads, newest first. */
+    @Query("SELECT a FROM Application a WHERE a.deleted = false AND a.project.manager.id = :managerId ORDER BY a.createdAt DESC")
+    List<Application> findByProjectManagerId(@Param("managerId") Long managerId);
 
     /**
      * Find all applications by a specific user.

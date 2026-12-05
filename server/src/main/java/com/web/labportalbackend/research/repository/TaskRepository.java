@@ -6,6 +6,7 @@ import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -36,6 +37,7 @@ public interface TaskRepository extends JpaRepository<TaskEntity, Long> {
               AND EXISTS (SELECT r.id FROM User roleActor JOIN roleActor.roles r
                           WHERE roleActor.id = :actorId AND r.name = :selectedRoleName)
               AND ((:selectedRoleName = 'LAB_MANAGER' AND l.manager.id = :actorId)
+                   OR (:selectedRoleName = 'STUDENT' AND (p.manager.id = :actorId OR p.secretary.id = :actorId))
                    OR (:selectedRoleName = 'STUDENT' AND (t.assigneeId = :actorId OR EXISTS (
                        SELECT gm.id FROM GroupMemberEntity gm
                        WHERE gm.group.id = g.id AND gm.user.id = :actorId
@@ -143,6 +145,18 @@ public interface TaskRepository extends JpaRepository<TaskEntity, Long> {
             ORDER BY t.deadline ASC, t.createdAt ASC
             """)
     List<TaskEntity> findBoardTasksByGroupId(@Param("groupId") Long groupId);
+
+    /** Hands the unfinished tasks of a removed group member to the successor. */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            UPDATE TaskEntity t SET t.assigneeId = :successorId
+            WHERE t.groupId = :groupId AND t.assigneeId = :userId
+              AND t.deleted = false AND t.active = true
+              AND t.status NOT IN (com.web.labportalbackend.research.enums.TaskStatus.DONE,
+                                   com.web.labportalbackend.research.enums.TaskStatus.CANCELLED)
+            """)
+    int reassignOpenTasks(@Param("groupId") Long groupId, @Param("userId") Long userId,
+                          @Param("successorId") Long successorId);
 
     @EntityGraph(attributePaths = "assignedToStudent")
     @Query("""
@@ -451,6 +465,7 @@ public interface TaskRepository extends JpaRepository<TaskEntity, Long> {
               AND EXISTS (SELECT r.id FROM User roleActor JOIN roleActor.roles r
                           WHERE roleActor.id = :actorId AND r.name = :selectedRoleName)
               AND ((:selectedRoleName = 'LAB_MANAGER' AND l.manager.id = :actorId)
+                   OR (:selectedRoleName = 'STUDENT' AND (p.manager.id = :actorId OR p.secretary.id = :actorId))
                    OR (:selectedRoleName = 'STUDENT' AND (t.assigneeId = :actorId
                    OR EXISTS (SELECT gm.id FROM GroupMemberEntity gm WHERE gm.group.id = g.id
                               AND gm.user.id = :actorId AND gm.active = true AND gm.deleted = false
@@ -481,6 +496,7 @@ public interface TaskRepository extends JpaRepository<TaskEntity, Long> {
               AND EXISTS (SELECT r.id FROM User roleActor JOIN roleActor.roles r
                           WHERE roleActor.id = :actorId AND r.name = :selectedRoleName)
               AND ((:selectedRoleName = 'LAB_MANAGER' AND l.manager.id = :actorId)
+                   OR (:selectedRoleName = 'STUDENT' AND (p.manager.id = :actorId OR p.secretary.id = :actorId))
                    OR (:selectedRoleName = 'STUDENT' AND (t.assigneeId = :actorId
                    OR EXISTS (SELECT gm.id FROM GroupMemberEntity gm WHERE gm.group.id = g.id
                               AND gm.user.id = :actorId AND gm.active = true AND gm.deleted = false

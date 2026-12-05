@@ -51,7 +51,7 @@ public class PenaltyController {
     }
 
     @PostMapping("/penalties")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','FACILITY_MANAGER','PROJECT_APPROVER')")
     @Operation(summary = "Create student penalty", description = "Allow a lab manager to record a student violation for a time slot")
     public ResponseEntity<Response<PenaltyResponse>> createPenalty(
             @Valid @RequestBody CreatePenaltyRequest request
@@ -62,7 +62,7 @@ public class PenaltyController {
     }
 
     @GetMapping("/slots/{slotId}/penalties")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','FACILITY_MANAGER','PROJECT_APPROVER')")
     @Operation(summary = "Get slot penalties", description = "Get penalties recorded for a time slot")
     public ResponseEntity<Response<List<PenaltyResponse>>> getSlotPenalties(@PathVariable Long slotId) {
         return ResponseEntity.ok(

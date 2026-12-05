@@ -32,6 +32,7 @@ import com.web.labportalbackend.research.repository.GroupRepository;
 import com.web.labportalbackend.research.repository.ProjectRepository;
 import com.web.labportalbackend.research.repository.ReportRepository;
 import com.web.labportalbackend.research.repository.TaskRepository;
+import com.web.labportalbackend.research.security.ProjectAccessService;
 import com.web.labportalbackend.research.security.TaskPermissionHelper;
 import java.util.List;
 import java.util.Optional;
@@ -52,6 +53,7 @@ class AiResearchCapabilityPermissionAdapterTest {
     @Mock ReportRepository reportRepository;
     @Mock GroupMemberRepository groupMemberRepository;
     @Mock LaboratoryRepository laboratoryRepository;
+    @Mock ProjectAccessService projectAccessService;
     @InjectMocks AiResearchCapabilityPermissionAdapter adapter;
 
     private Laboratory lab;
@@ -83,6 +85,55 @@ class AiResearchCapabilityPermissionAdapterTest {
         assertEquals(RESOURCE_OUT_OF_SCOPE, adapter.evaluate(student, request(
                 AiCapability.RESEARCH_PROJECT_SUMMARY, AiResourceType.PROJECT, 20L, null,
                 AiRequestedAction.READ), AiAssistantSystemRole.STUDENT).denialReason());
+    }
+
+    @Test
+    void projectLeadOrSecretaryReadsTheirProjectWithoutBeingInAGroup() {
+        User lead = user(7L, "STUDENT", "PROJECT_LEAD");
+        TaskEntity task = task(40L, 20L, 30L, 8L);
+        stubTaskScope(task);
+        when(projectRepository.findByIdAndDeletedFalseAndActiveTrue(20L)).thenReturn(Optional.of(project));
+        when(groupRepository.findByIdAndDeletedFalseAndActiveTrue(30L)).thenReturn(Optional.of(group));
+        when(projectAccessService.canManage(lead, project)).thenReturn(true);
+        when(taskPermissionHelper.canViewTask(7L, task)).thenReturn(true);
+        when(taskPermissionHelper.isTaskAssignee(7L, task)).thenReturn(false);
+
+        assertTrue(adapter.evaluate(lead, request(AiCapability.RESEARCH_PROJECT_SUMMARY,
+                AiResourceType.PROJECT, 20L, null, AiRequestedAction.READ), AiAssistantSystemRole.STUDENT).allowed());
+        assertTrue(adapter.evaluate(lead, request(AiCapability.RESEARCH_GROUP_SUMMARY,
+                AiResourceType.GROUP, 30L, null, AiRequestedAction.READ), AiAssistantSystemRole.STUDENT).allowed());
+        assertTrue(adapter.evaluate(lead, request(AiCapability.RESEARCH_ASSIGNED_TASK_READ,
+                AiResourceType.TASK, 40L, null, AiRequestedAction.READ), AiAssistantSystemRole.STUDENT).allowed());
+        assertTrue(adapter.evaluate(lead, request(AiCapability.RESEARCH_TASK_SUGGESTION_DRAFT,
+                AiResourceType.TASK, 40L, null, AiRequestedAction.DRAFT), AiAssistantSystemRole.STUDENT).allowed());
+        // Someone who neither leads nor assists the project and is in no group sees nothing.
+        assertEquals(RESOURCE_OUT_OF_SCOPE, adapter.evaluate(user(9L, "STUDENT"), request(
+                AiCapability.RESEARCH_PROJECT_SUMMARY, AiResourceType.PROJECT, 20L, null,
+                AiRequestedAction.READ), AiAssistantSystemRole.STUDENT).denialReason());
+    }
+
+    @Test
+    void onlyTheProjectLeadNotTheSecretaryMayDraftAReportReview() {
+        User lead = user(7L, "STUDENT", "PROJECT_LEAD");
+        User secretary = user(9L, "STUDENT");
+        TaskEntity task = task(40L, 20L, 30L, 8L);
+        task.setMilestoneId(50L);
+        ReportEntity report = ReportEntity.builder().projectId(20L).groupId(30L).taskId(40L)
+                .milestoneId(50L).submittedById(8L).version(1).build();
+        report.setId(60L);
+        report.setActive(true);
+        report.setDeleted(false);
+        when(reportRepository.findById(60L)).thenReturn(Optional.of(report));
+        when(projectRepository.findByIdAndDeletedFalseAndActiveTrue(20L)).thenReturn(Optional.of(project));
+        when(groupRepository.findByIdAndDeletedFalseAndActiveTrue(30L)).thenReturn(Optional.of(group));
+        when(taskRepository.findByIdAndDeletedFalseAndActiveTrue(40L)).thenReturn(Optional.of(task));
+        when(projectAccessService.canDecide(lead, project)).thenReturn(true);
+
+        assertTrue(adapter.evaluate(lead, request(AiCapability.RESEARCH_REPORT_REVIEW_DRAFT,
+                AiResourceType.REPORT, 60L, null, AiRequestedAction.DRAFT), AiAssistantSystemRole.STUDENT).allowed());
+        assertEquals(NOT_GROUP_LEADER, adapter.evaluate(secretary, request(
+                AiCapability.RESEARCH_REPORT_REVIEW_DRAFT, AiResourceType.REPORT, 60L, null,
+                AiRequestedAction.DRAFT), AiAssistantSystemRole.STUDENT).denialReason());
     }
 
     @Test
@@ -238,6 +289,18 @@ class AiResearchCapabilityPermissionAdapterTest {
         assertEquals(ROLE_NOT_ALLOWED, adapter.evaluate(user(8L, "STUDENT", "LAB_MANAGER"), request(
                 AiCapability.RESEARCH_TASK_PROPOSAL_DRAFT, AiResourceType.GROUP, 30L,
                 parent(AiResourceType.PROJECT, 20L), AiRequestedAction.DRAFT), AiAssistantSystemRole.STUDENT).denialReason());
+        // Roles that lead, approve or administer do not propose tasks.
+        for (String staffRole : List.of("PROJECT_LEAD", "PROJECT_APPROVER", "ADMIN", "LAB_HEAD")) {
+            assertEquals(ROLE_NOT_ALLOWED, adapter.evaluate(user(8L, "STUDENT", staffRole), request(
+                    AiCapability.RESEARCH_TASK_PROPOSAL_DRAFT, AiResourceType.GROUP, 30L,
+                    parent(AiResourceType.PROJECT, 20L), AiRequestedAction.DRAFT), AiAssistantSystemRole.STUDENT).denialReason());
+        }
+        // A facility manager is still a member and may propose.
+        group.setProject(project);
+        when(groupMemberRepository.findActiveRoleByGroupIdAndUserId(30L, 5L)).thenReturn(Optional.of(GroupRole.MEMBER));
+        assertTrue(adapter.evaluate(user(5L, "STUDENT", "FACILITY_MANAGER"), request(
+                AiCapability.RESEARCH_TASK_PROPOSAL_DRAFT, AiResourceType.GROUP, 30L,
+                parent(AiResourceType.PROJECT, 20L), AiRequestedAction.DRAFT), AiAssistantSystemRole.STUDENT).allowed());
     }
 
     @Test

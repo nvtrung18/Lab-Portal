@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { ArrowDown, ArrowUp, Eye, FileText, Image, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Copy, Eye, FileText, Image, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import type { WebsiteContent, WebsitePage, WebsiteSection } from '../../../../../contracts/website-content';
 import { Button, Modal } from '../../../shared/components';
 import { useI18n } from '../../../shared/i18n';
 import { createSection, withPages, type EditableWebsiteContent } from '../content';
+import { duplicateEntity } from '../list-ops';
 import { inputClass } from './EditorFields';
 import { SectionEditor } from './SectionEditor';
 
@@ -30,6 +31,10 @@ export function ContentLibraryEditor({ content, page, onChange, onPreview }: {
     if (destination < 0 || destination >= next.length) return;
     [next[index], next[destination]] = [next[destination], next[index]];
     select(next);
+  }
+  function duplicate(item: WebsiteSection) {
+    const copy = duplicateEntity(item, new Set(content.contentLibrary.map(entry => entry.id)));
+    onChange(withPages({ ...content, contentLibrary: [...content.contentLibrary, copy] }));
   }
   function create(preset: WebsiteSection['presentation']) {
     setEditing({ item: { ...createSection(), presentation: preset }, creating: true });
@@ -78,9 +83,9 @@ export function ContentLibraryEditor({ content, page, onChange, onPreview }: {
         {library.map(item => <div key={item.id} className="flex flex-wrap items-center gap-3 py-4">
           <label className="flex min-h-11 min-w-0 flex-1 items-start gap-3 text-sm">
             <input type="checkbox" className="mt-1" checked={selectedIds.includes(item.id)} onChange={event => select(event.target.checked ? [...selectedIds, item.id] : selectedIds.filter(id => id !== item.id))} />
-            <span className="min-w-0"><span className="block break-words font-semibold">{label(item)}</span><span className="mt-1 block line-clamp-2 text-slate-500">{item.description[locale]}</span><span className="mt-2 block text-xs text-slate-500">{presentation(item)}{item.visible === false && ` · ${l('Đang ẩn — chỉnh sửa để cho phép hiển thị', 'Hidden — edit to allow display')}`}</span></span>
+            <span className="min-w-0"><span className="block break-words font-semibold">{label(item)}{(!item.title.vi?.trim() || !item.title.en?.trim()) && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-normal text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">{l('Thiếu tiêu đề vi/en', 'Missing vi/en title')}</span>}</span><span className="mt-1 block line-clamp-2 text-slate-500">{item.description[locale]}</span><span className="mt-2 block text-xs text-slate-500">{presentation(item)}{item.visible === false && ` · ${l('Đang ẩn — chỉnh sửa để cho phép hiển thị', 'Hidden — edit to allow display')}`}</span></span>
           </label>
-          <div className="flex gap-1"><Button size="sm" variant="outline" aria-label={`${l('Chỉnh sửa', 'Edit')}: ${label(item)}`} onClick={() => setEditing({ item: structuredClone(item), creating: false })}><Pencil size={15} /></Button><Button size="sm" variant="outline" aria-label={`${l('Xóa khỏi thư viện', 'Delete from library')}: ${label(item)}`} onClick={() => setDeleting(item)}><Trash2 size={15} /></Button></div>
+          <div className="flex gap-1"><Button size="sm" variant="outline" aria-label={`${l('Chỉnh sửa', 'Edit')}: ${label(item)}`} onClick={() => setEditing({ item: structuredClone(item), creating: false })}><Pencil size={15} /></Button><Button size="sm" variant="outline" aria-label={`${l('Nhân bản', 'Duplicate')}: ${label(item)}`} onClick={() => duplicate(item)}><Copy size={15} /></Button><Button size="sm" variant="outline" aria-label={`${l('Xóa khỏi thư viện', 'Delete from library')}: ${label(item)}`} onClick={() => setDeleting(item)}><Trash2 size={15} /></Button></div>
         </div>)}
       </div>
       {!library.length && <p className="py-4 text-sm text-slate-500">{content.contentLibrary.length ? l('Không có nội dung phù hợp.', 'No matching content.') : l('Thư viện chưa có nội dung. Thêm theo mẫu hoặc tự soạn để bắt đầu.', 'The library is empty. Choose a preset or write content to start.')}</p>}

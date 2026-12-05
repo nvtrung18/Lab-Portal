@@ -8,38 +8,57 @@ import {
   setStoredUser,
   type StoredUser,
 } from '../../../shared/api';
-import { ADMIN, LAB_MANAGER, STUDENT, type Role } from '../../../shared/constants/roles';
+import {
+  ADMIN,
+  FACILITY_MANAGER,
+  LAB_HEAD,
+  LAB_MANAGER,
+  PROJECT_APPROVER,
+  PROJECT_LEAD,
+  ROOT,
+  STUDENT,
+} from '../../../shared/constants/roles';
+import { normalizeRoles } from '../../../shared/auth/permissions';
 import { hasActiveMembership, type MembershipLike } from '../../../shared/utils/membership';
 import { getSafeReturnPath } from '../../../shared/utils/navigation';
 
-function normalizeRoles(roles: string[]): Role[] {
-  return roles
-    .map((role) => role.replace(/^ROLE_/, '').toUpperCase())
-    .filter((role): role is Role =>
-      role === ADMIN || role === LAB_MANAGER || role === STUDENT,
-    );
-}
-
-export function getPrimaryRedirectPath(user: { roles: string[]; memberships?: MembershipLike[] }) {
+export function getPrimaryRedirectPath(user: { roles: string[]; memberships?: MembershipLike[]; member?: boolean }) {
   const normalizedRoles = normalizeRoles(user.roles);
 
-  if (normalizedRoles.includes(ADMIN)) {
+  // Root only grants roles, so it lands on its own page.
+  if (normalizedRoles.includes(ROOT)) {
+    return '/root';
+  }
+
+  if (normalizedRoles.includes(ADMIN) || normalizedRoles.includes(LAB_HEAD)) {
     return '/admin/dashboard';
   }
 
-  if (normalizedRoles.includes(LAB_MANAGER)) {
+  // The Senior Manager lands on their own overview: projects to approve, own projects and the facilities.
+  if (normalizedRoles.includes(PROJECT_APPROVER)) {
+    return '/app/overview';
+  }
+
+  // The Project Manager lands on their own overview (their projects, what needs them, who asks to join), which
+  // also carries the facility figures when they are a Facility Manager too.
+  if (normalizedRoles.includes(PROJECT_LEAD)) {
+    return '/app/overview';
+  }
+
+  if (normalizedRoles.includes(FACILITY_MANAGER) || normalizedRoles.includes(LAB_MANAGER)) {
     return '/app/lab-overview';
   }
 
   if (normalizedRoles.includes(STUDENT)) {
-    return hasActiveMembership(user) ? '/app/dashboard' : '/vi';
+    // A Guest has no portal yet: they browse the public project catalog and apply from the website.
+    return user.member || hasActiveMembership(user) ? '/app/dashboard' : '/vi';
   }
 
   return '/403';
 }
 
 export function getPostAuthRedirectPath(
-  user: { roles: string[]; memberships?: MembershipLike[] },
+  user: { roles: string[]; memberships?: MembershipLike[]; member?: boolean },
   returnUrl: string | null,
 ) {
   const destination = getPrimaryRedirectPath(user);
@@ -78,6 +97,8 @@ export function useAuth() {
         status: membership.status,
         joinedAt: membership.joinedAt ?? membership.createdAt,
       })),
+      member: profile.member,
+      projectMemberships: profile.projectMemberships,
       researchGroupMemberships: profile.researchGroupMemberships,
       groupMemberships: profile.groupMemberships,
       researchGroups: profile.researchGroups,

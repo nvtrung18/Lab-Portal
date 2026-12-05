@@ -42,7 +42,7 @@ public class ProductController {
 
     @GetMapping("/projects/{projectId}/products")
     @Operation(summary = "Get project products", description = "Retrieve final product submissions for a project")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER', 'STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<List<ProductResponse>>> getProductsByProject(@PathVariable Long projectId) {
         return ResponseEntity.ok(
                 Response.ok("Products retrieved successfully", productService.getByProject(projectId))
@@ -51,7 +51,7 @@ public class ProductController {
 
     @GetMapping("/research-groups/{groupId}/products")
     @Operation(summary = "Get products by research group")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER', 'STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<List<ProductResponse>>> getProductsByGroup(@PathVariable Long groupId) {
         return ResponseEntity.ok(
                 Response.ok("Products retrieved successfully", productService.getByGroup(groupId))
@@ -60,7 +60,7 @@ public class ProductController {
 
     @GetMapping("/products/{id}/file")
     @Operation(summary = "Download an authorized research product attachment")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER', 'STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Resource> downloadProductFile(@PathVariable Long id) {
         ProductFileDownload file = productService.downloadProductFile(id);
         return ResponseEntity.ok()

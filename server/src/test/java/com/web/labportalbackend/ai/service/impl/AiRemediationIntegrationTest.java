@@ -202,7 +202,7 @@ class AiRemediationIntegrationTest {
 
     @Test
     void overlapCommitsUnavailableWithoutRollbackOnlyAndDoubleConfirmCannotDuplicate() throws Exception {
-        User manager = user("LAB_MANAGER");
+        User manager = user("FACILITY_MANAGER");
         Laboratory lab = lab(manager);
         login(manager);
         assertTrue(AopUtils.isAopProxy(actions));
@@ -219,15 +219,14 @@ class AiRemediationIntegrationTest {
     }
 
     @Test
-    void managerWithAdminRoleCanConfirmInSecondManagedLabButNotAfterReassignment() throws Exception {
-        User manager = user("ADMIN", "LAB_MANAGER");
-        lab(manager);
-        Laboratory second = lab(manager);
+    void facilityManagerCanConfirmButNotAfterLosingTheFacilityRole() throws Exception {
+        User manager = user("STUDENT", "FACILITY_MANAGER");
+        Laboratory second = lab(null);
         login(manager);
         assertEquals("EXECUTED", actions.confirm(preview(second)).status());
         long pending = preview(second);
-        second.setManager(user("LAB_MANAGER"));
-        labs.saveAndFlush(second);
+        manager.getRoles().removeIf(role -> "FACILITY_MANAGER".equals(role.getName()));
+        users.saveAndFlush(manager);
         assertThrows(org.springframework.security.access.AccessDeniedException.class, () -> actions.confirm(pending));
         assertEquals(AiActionSuggestionStatus.PENDING, suggestions.findById(pending).orElseThrow().getStatus());
     }
@@ -239,10 +238,9 @@ class AiRemediationIntegrationTest {
         User admin = user("ADMIN");
         User student = user("STUDENT");
         Laboratory lab = lab(manager);
-        Membership membership = new Membership();
-        membership.setUser(student);
-        membership.setLaboratory(lab);
-        membership = memberships.saveAndFlush(membership);
+        // Membership is derived from an approved project the user leads, assists or belongs to.
+        var memberProject = projects.saveAndFlush(com.web.labportalbackend.research.entity.ProjectEntity.builder()
+                .lab(lab).title("Member fixture project").manager(student).approvedAt(Instant.now()).build());
         login(manager);
         AiRagDocumentIngestRequest document = new AiRagDocumentIngestRequest();
         document.setDomain(AiAssistantDomain.LAB);
@@ -257,8 +255,8 @@ class AiRemediationIntegrationTest {
 
         assertTrue(privateChunks(admin, lab).isEmpty());
         assertTrue(privateChunks(student, lab).stream().anyMatch(c -> c.content().contains("CANARY_REMEDIATION_ONLY")));
-        membership.setActive(false);
-        memberships.saveAndFlush(membership);
+        memberProject.setApprovedAt(null);
+        projects.saveAndFlush(memberProject);
         assertTrue(privateChunks(student, lab).isEmpty());
     }
 
