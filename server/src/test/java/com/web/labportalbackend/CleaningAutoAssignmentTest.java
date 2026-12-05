@@ -20,6 +20,7 @@ import com.web.labportalbackend.research.repository.ProjectRepository;
 import com.web.labportalbackend.notification.enums.NotificationEventType;
 import com.web.labportalbackend.notification.enums.NotificationTargetModule;
 import com.web.labportalbackend.notification.service.NotificationEmitter;
+import com.web.labportalbackend.notification.service.RepeatingAlertLimiter;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -116,6 +117,20 @@ class CleaningAutoAssignmentTest {
                 eq(NotificationTargetModule.CLEANING), any(), eq(true));
     }
 
+    @Test
+    void staysSilentWhenTheRepeatingAlertCapIsReached() {
+        Fixture fixture = fixture(List.of(), List.of(), List.of(), 1);
+        when(fixture.repeatingAlertLimiter().tryAcquire(eq(NotificationEventType.CLEANING_UNASSIGNED), any()))
+                .thenReturn(false);
+
+        CleaningResponse response = fixture.service().createCleaningTask(SLOT_ID);
+
+        // The task still waits for a cleaner, but the people in charge are not alerted again.
+        assertEquals(CleaningStatus.PENDING, response.getStatus());
+        verify(fixture.facilityNotificationService(), never()).notifyFacilityManagers(
+                eq(NotificationEventType.CLEANING_UNASSIGNED), any(), any(), any(), any(), any(Boolean.class));
+    }
+
     private Fixture fixture(
             List<Membership> memberships,
             List<Long> completedStaffIds,
@@ -164,6 +179,8 @@ class CleaningAutoAssignmentTest {
 
         com.web.labportalbackend.lab.service.FacilityNotificationService facilityNotificationService =
                 mock(com.web.labportalbackend.lab.service.FacilityNotificationService.class);
+        RepeatingAlertLimiter repeatingAlertLimiter = mock(RepeatingAlertLimiter.class);
+        when(repeatingAlertLimiter.tryAcquire(any(), any())).thenReturn(true);
         return new Fixture(new CleaningServiceImpl(
                 cleaningRepository,
                 timeSlotRepository,
@@ -175,8 +192,10 @@ class CleaningAutoAssignmentTest {
                 bookingOutboxService,
                 com.web.labportalbackend.lab.security.TestFacilityAccess.service(),
                 facilityNotificationService,
-                mock(com.web.labportalbackend.common.email.AfterCommitEmailSender.class)
-        ), cleaningRepository, notificationEmitter, bookingOutboxService, facilityNotificationService, lab);
+                mock(com.web.labportalbackend.common.email.AfterCommitEmailSender.class),
+                repeatingAlertLimiter
+        ), cleaningRepository, notificationEmitter, bookingOutboxService, facilityNotificationService,
+                repeatingAlertLimiter, lab);
     }
 
     private Membership membership(Long membershipId, Long userId, boolean active) {
@@ -202,6 +221,7 @@ class CleaningAutoAssignmentTest {
             NotificationEmitter notificationEmitter,
             BookingOutboxService bookingOutboxService,
             com.web.labportalbackend.lab.service.FacilityNotificationService facilityNotificationService,
+            RepeatingAlertLimiter repeatingAlertLimiter,
             Laboratory lab
     ) {
     }

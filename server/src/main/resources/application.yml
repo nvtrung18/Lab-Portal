@@ -75,6 +75,12 @@ jwt:
   access-token-expiration: ${JWT_EXPIRATION:86400000}
   refresh-token-expiration: ${JWT_REFRESH_EXPIRATION:604800000}
 
+notification:
+  # Cảnh báo lặp lại do tác vụ nền gửi (vd. không tìm được người vệ sinh): tối đa N lần, cách nhau ít nhất X giờ.
+  repeating-alert:
+    max-sends: ${NOTIFICATION_REPEATING_ALERT_MAX_SENDS:5}
+    min-interval-hours: ${NOTIFICATION_REPEATING_ALERT_MIN_INTERVAL_HOURS:4}
+
 booking:
   task:
     cron: "0 * * * * *"

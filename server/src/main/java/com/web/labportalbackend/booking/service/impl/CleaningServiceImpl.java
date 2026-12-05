@@ -66,6 +66,7 @@ public class CleaningServiceImpl implements CleaningService {
     private final com.web.labportalbackend.lab.security.FacilityAccessService facilityAccessService;
     private final FacilityNotificationService facilityNotificationService;
     private final AfterCommitEmailSender emailSender;
+    private final com.web.labportalbackend.notification.service.RepeatingAlertLimiter repeatingAlertLimiter;
 
     private static final DateTimeFormatter SLOT_TIME_FORMAT =
             DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(ZoneId.of("Asia/Ho_Chi_Minh"));
@@ -367,8 +368,15 @@ public class CleaningServiceImpl implements CleaningService {
                         .build());
     }
 
-    /** Nobody could be picked automatically: the facility managers must assign the task by hand. */
+    /**
+     * Nobody could be picked automatically: the facility managers must assign the task by hand. The scheduler retries
+     * every minute, so the alert (in-app and email) is capped by {@link
+     * com.web.labportalbackend.notification.service.RepeatingAlertLimiter}; retries beyond the cap stay silent.
+     */
     private void notifyNoCleanerAvailable(CleaningEntity cleaning) {
+        if (!repeatingAlertLimiter.tryAcquire(NotificationEventType.CLEANING_UNASSIGNED, cleaning.getId())) {
+            return;
+        }
         facilityNotificationService.notifyFacilityManagers(NotificationEventType.CLEANING_UNASSIGNED,
                 "Chưa có người vệ sinh",
                 "Không tìm được thành viên phù hợp để tự động phân công vệ sinh sau ca "

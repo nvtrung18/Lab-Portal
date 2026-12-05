@@ -57,7 +57,8 @@ class CleaningFlowIntegrationTest {
                 bookingOutboxService,
                 com.web.labportalbackend.lab.security.TestFacilityAccess.service(),
                 facilityNotificationService,
-                mock(com.web.labportalbackend.common.email.AfterCommitEmailSender.class)
+                mock(com.web.labportalbackend.common.email.AfterCommitEmailSender.class),
+                mock(com.web.labportalbackend.notification.service.RepeatingAlertLimiter.class)
         );
 
         Map<Long, CleaningEntity> cleanings = new HashMap<>();
