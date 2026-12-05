@@ -128,6 +128,7 @@ class TaskProposalRepositoryTest {
         ProjectEntity project = ProjectEntity.builder()
                 .title("Proposal scope project")
                 .lab(lab)
+                .manager(actor)
                 .build();
         entityManager.persist(project);
         GroupEntity group = GroupEntity.builder()
@@ -270,8 +271,8 @@ class TaskProposalRepositoryTest {
         GroupMemberEntity persistedMembership = entityManager.find(
                 GroupMemberEntity.class, leaderMembership.getId());
         persistedMembership.setActive(false);
-        Laboratory persistedManagedLab = entityManager.find(Laboratory.class, managedLab.getId());
-        persistedManagedLab.setManager(otherManager);
+        ProjectEntity persistedManagedProject = entityManager.find(ProjectEntity.class, managedProject.getId());
+        persistedManagedProject.setManager(otherManager);
         entityManager.flush();
         entityManager.clear();
 
@@ -336,7 +337,8 @@ class TaskProposalRepositoryTest {
     }
 
     private ProjectEntity project(String title, Laboratory lab) {
-        ProjectEntity project = ProjectEntity.builder().title(title).lab(lab).build();
+        // The person who runs the lab leads its projects in these scenarios.
+        ProjectEntity project = ProjectEntity.builder().title(title).lab(lab).manager(lab.getManager()).build();
         entityManager.persist(project);
         return project;
     }

@@ -259,6 +259,8 @@ class ProjectStatsIntegrationTest {
         ProjectEntity project = ProjectEntity.builder()
                 .lab(lab)
                 .group(group)
+                // The manager of the stats is the lead of the project (the lab no longer decides who manages).
+                .manager(manager)
                 .title("Stats " + name + " Project " + sequence)
                 .description("Project stats integration test")
                 .status(ProjectStatus.ONGOING)

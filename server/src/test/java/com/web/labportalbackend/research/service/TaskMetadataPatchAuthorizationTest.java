@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -40,6 +41,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -58,6 +60,12 @@ class TaskMetadataPatchAuthorizationTest {
     @Mock LaboratoryRepository laboratoryRepository;
     @Mock AuditLogService auditLogService;
     @Mock TaskActivityRecorder taskActivityRecorder;
+    // The real rule: the lead or the secretary of the project manages it.
+    @Spy com.web.labportalbackend.research.security.ProjectAccessService projectAccessService =
+            new com.web.labportalbackend.research.security.ProjectAccessService(
+                    mock(com.web.labportalbackend.research.repository.ProjectMemberRepository.class),
+                    mock(GroupMemberRepository.class),
+                    new com.web.labportalbackend.auth.security.SystemAccessService());
     @InjectMocks TaskMetadataPatchService service;
 
     private User manager;
@@ -69,6 +77,7 @@ class TaskMetadataPatchAuthorizationTest {
         manager = user(2L, "manager", "LAB_MANAGER");
         Laboratory lab = lab(1L);
         project = project(50L, lab);
+        project.setManager(manager);
         task = task(20L, 50L, null);
         authenticate(manager);
     }
@@ -91,11 +100,11 @@ class TaskMetadataPatchAuthorizationTest {
     }
 
     @Test
-    void wrongLabManagerIsDeniedBeforeLockedLookup() {
+    void managerOfAnotherProjectIsDeniedBeforeLockedLookup() {
+        project.setManager(user(9L, "another-lead", "LAB_MANAGER"));
         stubCurrentUser(manager);
         when(taskRepository.findByIdAndDeletedFalseAndActiveTrue(20L)).thenReturn(Optional.of(task));
         when(projectRepository.findByIdAndDeletedFalseAndActiveTrue(50L)).thenReturn(Optional.of(project));
-        when(laboratoryRepository.existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(1L, 2L)).thenReturn(false);
 
         assertThrows(AccessDeniedException.class, () -> service.patch(20L, title("Changed")));
 
@@ -114,7 +123,8 @@ class TaskMetadataPatchAuthorizationTest {
         manager.setActive(true);
         when(taskRepository.findByIdAndDeletedFalseAndActiveTrue(20L)).thenReturn(Optional.of(task));
         when(projectRepository.findByIdAndDeletedFalseAndActiveTrue(50L)).thenReturn(Optional.empty());
-        assertThrows(ResourceNotFoundException.class, () -> service.patch(20L, title("Changed")));
+        // Without an active project nobody manages the task, so the manager gets no access at all.
+        assertThrows(AccessDeniedException.class, () -> service.patch(20L, title("Changed")));
         verify(taskRepository, never()).findByIdForUpdate(20L);
     }
 
@@ -148,28 +158,24 @@ class TaskMetadataPatchAuthorizationTest {
     }
 
     @Test
-    void authorizedManagerUsesExactLabPermissionAndLockedLookup() {
+    void authorizedManagerUsesTheProjectPermissionAndLockedLookup() {
         stubAuthorizedManager(task, project);
         when(taskRepository.save(any(TaskEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         assertEquals("Changed", service.patch(20L, title(" Changed ")).getTitle());
 
-        verify(laboratoryRepository, times(2)).existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(1L, 2L);
         verify(taskRepository).findByIdForUpdate(20L);
         verify(taskRepository).save(task);
     }
 
     @Test
-    void managerWithMultipleLabsStillAuthorizesByTargetLabId() {
+    void secretaryOfTheProjectIsAuthorizedToo() {
+        project.setManager(user(9L, "another-lead", "LAB_MANAGER"));
+        project.setSecretary(manager);
         stubAuthorizedManager(task, project);
         when(taskRepository.save(any(TaskEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        service.patch(20L, title("Changed"));
-
-        verify(laboratoryRepository, times(2))
-                .existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(1L, 2L);
-        verify(laboratoryRepository, never())
-                .existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(2L, 2L);
+        assertEquals("Changed", service.patch(20L, title("Changed")).getTitle());
     }
 
     @Test
@@ -278,7 +284,6 @@ class TaskMetadataPatchAuthorizationTest {
         when(taskRepository.findByIdAndDeletedFalseAndActiveTrue(20L)).thenReturn(Optional.of(task));
         when(taskRepository.findByIdForUpdate(20L)).thenReturn(Optional.of(moved));
         when(projectRepository.findByIdAndDeletedFalseAndActiveTrue(50L)).thenReturn(Optional.of(project));
-        when(laboratoryRepository.existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(1L, 2L)).thenReturn(true);
 
         assertThrows(AccessDeniedException.class, () -> service.patch(20L, title("Changed")));
 
@@ -328,8 +333,6 @@ class TaskMetadataPatchAuthorizationTest {
         when(taskRepository.findByIdForUpdate(20L)).thenReturn(Optional.of(currentTask));
         when(projectRepository.findByIdAndDeletedFalseAndActiveTrue(currentProject.getId()))
                 .thenReturn(Optional.of(currentProject));
-        when(laboratoryRepository.existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(
-                currentProject.getLab().getId(), manager.getId())).thenReturn(true);
     }
 
     private void stubCurrentUser(User user) {

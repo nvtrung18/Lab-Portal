@@ -123,13 +123,19 @@ class TaskProposalControllerTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"ADMIN", "TECHNICIAN"})
-    void unsupportedSystemRolesCannotListProposals(String role) throws Exception {
+    void listingLeavesTheDecisionToTheService(String role) throws Exception {
+        // The route needs a signed-in user; what they may see is decided from their projects, in the service.
+        when(taskProposalService.list(any(), any(), any(), org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.anyInt()))
+                .thenThrow(new org.springframework.security.access.AccessDeniedException("Cannot list proposals"));
+
         mockMvc.perform(get("/api/research/task-proposals")
                         .contextPath("/api")
                         .with(user("unsupported").roles(role)))
                 .andExpect(status().isForbidden());
 
-        verifyNoInteractions(taskProposalService);
+        verify(taskProposalService).list(any(), any(), any(), org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.anyInt());
     }
 
     @Test
@@ -408,14 +414,18 @@ class TaskProposalControllerTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"ADMIN", "RESEARCHER", "LEADER", "UNRELATED"})
-    void unsupportedReviewSystemRolesAreForbidden(String role) throws Exception {
+    void reviewLeavesTheDecisionToTheService(String role) throws Exception {
+        // Only the lead of the project may decide a proposal: the service checks it, not the role names.
+        when(taskProposalService.approve(100L))
+                .thenThrow(new org.springframework.security.access.AccessDeniedException("Only the project lead can review"));
+
         mockMvc.perform(post("/api/research/task-proposals/100/approve")
                         .contextPath("/api")
                         .with(csrf())
                         .with(user("unsupported").roles(role)))
                 .andExpect(status().isForbidden());
 
-        verifyNoInteractions(taskProposalService);
+        verify(taskProposalService).approve(100L);
     }
 
     @ParameterizedTest

@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -49,6 +50,12 @@ class TaskMetadataPatchCycleTest {
     @Mock LaboratoryRepository laboratoryRepository;
     @Mock AuditLogService auditLogService;
     @Mock TaskActivityRecorder taskActivityRecorder;
+    // The real rule: the lead or the secretary of the project manages it.
+    @Spy com.web.labportalbackend.research.security.ProjectAccessService projectAccessService =
+            new com.web.labportalbackend.research.security.ProjectAccessService(
+                    mock(com.web.labportalbackend.research.repository.ProjectMemberRepository.class),
+                    mock(GroupMemberRepository.class),
+                    new com.web.labportalbackend.auth.security.SystemAccessService());
     @InjectMocks TaskMetadataPatchService service;
 
     private TaskEntity task;
@@ -63,6 +70,7 @@ class TaskMetadataPatchCycleTest {
         lab.setId(1L);
         ProjectEntity project = ProjectEntity.builder().lab(lab).title("Project").build();
         project.setId(50L);
+        project.setManager(manager);
         task = task(20L, null);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken("manager", null, List.of()));

@@ -28,7 +28,8 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 
 @DataJpaTest
-@Import(TaskBoardReadService.class)
+@Import({TaskBoardReadService.class, com.web.labportalbackend.research.security.ProjectAccessService.class,
+        com.web.labportalbackend.auth.security.SystemAccessService.class})
 class TaskBoardReadServiceIntegrationTest {
     @Autowired TaskBoardReadService service;
     @Autowired TestEntityManager entityManager;
