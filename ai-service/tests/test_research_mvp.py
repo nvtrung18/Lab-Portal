@@ -366,10 +366,10 @@ def test_summary_uses_only_spring_derived_blocked_and_overdue_signals() -> None:
     response = _client(backend).post("/v1/assistants/chat", json=request)
     assert response.status_code == 200
     answer = response.json()["answer"]
-    assert '"BLOCKED"' in answer and '"Waiting for an authorized sample."' in answer
-    assert "Quá hạn: true" in answer
-    assert "2026-10-09" in answer and "2026-10-08" not in answer
-    assert "Ngày đến hạn (dueDate): chưa được cung cấp (null)" in answer
+    assert "Bị chặn" in answer and "Waiting for an authorized sample." in answer
+    assert "Quá hạn: Có" in answer
+    assert "09/10/2026" in answer and "08/10/2026" not in answer
+    assert "Hạn hoàn thành: chưa có thông tin" in answer
     assert "Tiến độ (%): 0" in answer
     assert backend.calls == 0
 

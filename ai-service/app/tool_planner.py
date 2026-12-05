@@ -19,7 +19,7 @@ from app.shift_interpretation import dialogue_input
 from app.runtime import RuntimeGeneration
 
 
-WRITE_TOOL_UNAVAILABLE = "Bạn không có công cụ được cấp quyền để tạo ca Lab cho yêu cầu này."
+WRITE_TOOL_UNAVAILABLE = "Bạn không có công cụ được cấp quyền để tạo ca phòng thí nghiệm cho yêu cầu này."
 SHIFT_UPDATE_UNAVAILABLE = "Hiện chưa hỗ trợ chỉnh sửa ca đã tạo. Vui lòng hủy ca cũ và tạo ca mới."
 SHIFT_CREATE_TOOL = "lab.shift.create.draft"
 _CONFIGURATION_REQUEST = re.compile(r"cấu\s*hình|cau\s*hinh|\bconfig(?:uration)?\b", re.I)
@@ -232,7 +232,7 @@ class ToolPlanner:
                 )
                 if create_candidate is None:
                     return ToolPlanningResponse(
-                        decision="CLARIFICATION", message="Bạn muốn tạo ca cho Lab nào mình đang quản lý?",
+                        decision="CLARIFICATION", message="Bạn muốn tạo ca cho phòng thí nghiệm nào mình đang quản lý?",
                         tool_request=None, prompt_tokens=generation.prompt_tokens,
                         completion_tokens=generation.completion_tokens,
                     )

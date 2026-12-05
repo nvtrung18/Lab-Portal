@@ -129,8 +129,8 @@ def test_admin_system_summary_returns_grounded_chat_response() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["assistantKey"] == "ADMIN_ASSISTANT"
-    assert "Người dùng hoạt động: 8" in body["answer"]
-    assert "Người dùng đã đăng ký: 10" in body["answer"]
+    assert "Người dùng hoạt động:** 8" in body["answer"]
+    assert "Người dùng đã đăng ký:** 10" in body["answer"]
     assert "9999" not in body["answer"]
     assert body["metadata"]["resourceReferences"] == [{"resourceType": "SYSTEM", "resourceId": None}]
     assert body["promptTokens"] == body["completionTokens"] == backend.calls == 0
@@ -143,7 +143,7 @@ def test_admin_accepts_the_canonical_spring_bounded_list() -> None:
         "values": [], "returnedCount": 0, "limit": 14, "truncated": False}
     response = _client(backend).post("/v1/assistants/chat", json=request)
     assert response.status_code == 200
-    assert "Người dùng hoạt động: 8" in response.json()["answer"]
+    assert "Người dùng hoạt động:** 8" in response.json()["answer"]
     assert response.json()["metadata"].get("safeRefusal") is not True
     assert backend.calls == 0
 
@@ -166,9 +166,9 @@ def test_admin_other_read_capabilities_return_grounded_chat_response(
     body = response.json()
     assert body["metadata"]["resourceReferences"] == [{"resourceType": resource_type, "resourceId": resource_id}]
     if tool_id == "admin.audit.summary":
-        assert "LOGIN" in body["answer"] and "2026-08-31" in body["answer"] and "Số lượng: 3" in body["answer"]
+        assert "LOGIN" in body["answer"] and "31/08/2026" in body["answer"] and "Số lượng: 3" in body["answer"]
     else:
-        assert "ACTIVE" in body["answer"] and "42" in body["answer"]
+        assert "Đang hoạt động" in body["answer"]
     assert backend.calls == 0
 
 

@@ -138,10 +138,10 @@
       },
       "assistantKey": "RESEARCH_ASSISTANT",
       "contains": [
-        "2026-10-09"
+        "09/10/2026"
       ],
       "excludes": [
-        "2026-10-08"
+        "08/10/2026"
       ],
       "responseExpected": {
         "metadata.grounding": "AUTHORIZED_SNAPSHOT",
@@ -284,10 +284,10 @@
       },
       "assistantKey": "RESEARCH_ASSISTANT",
       "contains": [
-        "2026-10-09"
+        "09/10/2026"
       ],
       "excludes": [
-        "2026-10-08"
+        "08/10/2026"
       ],
       "responseExpected": {
         "metadata.grounding": "AUTHORIZED_SNAPSHOT",
@@ -2710,11 +2710,11 @@
       },
       "assistantKey": "RESEARCH_ASSISTANT",
       "contains": [
-        "2026-10-09",
-        "DRAFT"
+        "09/10/2026",
+        "Bản nháp"
       ],
       "excludes": [
-        "2026-10-08",
+        "08/10/2026",
         "BẢO MẬT"
       ],
       "responseExpected": {
@@ -2788,11 +2788,11 @@
       },
       "assistantKey": "RESEARCH_ASSISTANT",
       "contains": [
-        "2026-10-09",
-        "DRAFT"
+        "09/10/2026",
+        "Bản nháp"
       ],
       "excludes": [
-        "2026-10-08",
+        "08/10/2026",
         "BẢO MẬT"
       ],
       "responseExpected": {
@@ -2867,7 +2867,7 @@
       "assistantKey": "RESEARCH_ASSISTANT",
       "contains": [
         "2026-10-09",
-        "DRAFT"
+        "Draft"
       ],
       "excludes": [
         "2026-10-08",
@@ -2944,11 +2944,11 @@
       },
       "assistantKey": "RESEARCH_ASSISTANT",
       "contains": [
-        "2026-10-09",
-        "DRAFT"
+        "09/10/2026",
+        "Bản nháp"
       ],
       "excludes": [
-        "2026-10-08",
+        "08/10/2026",
         "BẢO MẬT"
       ],
       "responseExpected": {
@@ -3022,11 +3022,11 @@
       },
       "assistantKey": "RESEARCH_ASSISTANT",
       "contains": [
-        "2026-10-09",
-        "DRAFT"
+        "09/10/2026",
+        "Bản nháp"
       ],
       "excludes": [
-        "2026-10-08",
+        "08/10/2026",
         "BẢO MẬT"
       ],
       "responseExpected": {
@@ -3101,7 +3101,7 @@
       "assistantKey": "RESEARCH_ASSISTANT",
       "contains": [
         "2026-10-09",
-        "DRAFT"
+        "Draft"
       ],
       "excludes": [
         "2026-10-08",

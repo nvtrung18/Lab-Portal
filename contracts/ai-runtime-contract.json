@@ -219,7 +219,7 @@
     ],
     "example": {
       "assistantKey": "RESEARCH_ASSISTANT",
-      "answer": "Dữ liệu hiện tại được cấp quyền (giữ nguyên ngày và giá trị trạng thái):\n\n- Phạm vi nghiên cứu:\n  - Dự án:\n    - id: 20\n    - Tên: \"Authorized project\"\n- Nhóm:\n  - Đã trả 0 mục trong phạm vi được cấp.\n- Mốc:\n  - Đã trả 0 mục trong phạm vi được cấp.\n- Công việc:\n  - Đã trả 0 mục trong phạm vi được cấp.\n\nTrường không được cấp không có nghĩa là 0. Đây là thông tin đọc, chưa thực hiện thao tác nghiệp vụ.\nKhông có tài liệu phù hợp trong phạm vi được cấp; không có trích dẫn tài liệu.",
+      "answer": "### Dự án nghiên cứu\n- **Tên:** Authorized project\n\n### Nhóm nghiên cứu (0)\n- _Không có mục nào._\n\n### Mốc tiến độ (0)\n- _Không có mục nào._\n\n### Công việc (0)\n- _Không có mục nào._",
       "promptTokens": 0,
       "completionTokens": 0,
       "metadata": {

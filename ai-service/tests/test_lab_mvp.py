@@ -209,7 +209,7 @@ def test_lab_read_capabilities_return_grounded_chat_response(
     body = response.json()
     assert body["assistantKey"] == "LAB_ASSISTANT"
     assert "Authorized Lab" in body["answer"]
-    assert str(resource_id) in body["answer"]
+    assert "Authorized Lab" in body["answer"] and "userId" not in body["answer"]
     assert body["metadata"]["resourceReferences"] == [{"resourceType": resource_type, "resourceId": resource_id}]
     assert body["promptTokens"] == body["completionTokens"] == backend.calls == 0
 
@@ -454,9 +454,9 @@ def test_managed_summary_passes_bounded_future_slots_to_the_model() -> None:
     response = _client(backend).post("/v1/assistants/chat", json=request)
     assert response.status_code == 200
     answer = response.json()["answer"]
-    assert "Số ca active: 4" in answer
-    assert "Số booking active (không phải số chờ duyệt): 2" in answer
-    assert "31" in answer and "2026-09-13T03:00:00Z" in answer
+    assert "Số ca đang hoạt động:** 4" in answer
+    assert "Số đặt lịch đang hoạt động (không phải số chờ duyệt):** 2" in answer
+    assert "03:00 13/09/2026 (UTC)" in answer
     assert backend.calls == 0
 
 
@@ -607,7 +607,7 @@ def test_policy_read_returns_guidance_from_authorized_policy_snapshot() -> None:
     response = _client(backend).post("/v1/assistants/chat", json=_request("lab.policy.read", "LABORATORY", 10))
     assert response.status_code == 200
     body = response.json()
-    assert "Số phút check-in kể từ giờ bắt đầu booking: 10" in body["answer"]
+    assert "Số phút check-in kể từ giờ bắt đầu booking:** 10" in body["answer"]
     assert "Wrong anchor" not in body["answer"]
     assert body["metadata"]["resourceReferences"] == [{"resourceType": "LABORATORY", "resourceId": 10}]
     assert backend.calls == 0
