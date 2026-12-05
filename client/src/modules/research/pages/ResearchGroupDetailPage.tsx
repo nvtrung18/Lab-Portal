@@ -1,12 +1,15 @@
+import { ArrowLeft, CalendarDays, FileText, Flag, FolderKanban, ListChecks, Package, UserRound, UsersRound } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 
+import { Avatar, DetailTabs, InfoTile, MetricCard, RolePill, SectionCard } from '../components/DetailKit';
+
 import { EmptyState, ErrorState, LoadingState } from '../../../shared/components';
 import { LAB_MANAGER, STUDENT } from '../../../shared/constants/roles';
 import { useI18n } from '../../../shared/i18n';
-import { getManagedLabId } from '../../../shared/utils/membership';
 import { useCurrentUser } from '../../user/hooks';
+import { projectDetailPath, useProjectsBasePath } from '../routes';
 import {
   MilestoneList,
   TaskBoard,
@@ -29,7 +32,7 @@ import {
 } from '../hooks';
 import type { TaskBoardRole } from '../taskBoardHelpers';
 import type { ResearchGroup, ResearchProject } from '../types';
-import { formatDate, formatGroupStatus, formatProjectStatus, getApiErrorMessage } from '../utils';
+import { formatDate, formatGroupStatus, formatProjectStatus, getApiErrorMessage, getStatusClass } from '../utils';
 import { formatTaskStatus } from '../taskBoardHelpers';
 
 type GroupDetailTab =
@@ -75,16 +78,13 @@ function isGroupDetailTab(value: string | null): value is GroupDetailTab {
 
 export function ResearchGroupDetailPage() {
   const { locale, t } = useI18n();
+  const basePath = useProjectsBasePath();
   const [searchParams, setSearchParams] = useSearchParams();
   const { projectId, groupId } = useParams();
   const numericProjectId = Number(projectId);
   const numericGroupId = Number(groupId);
 
   const { data: currentUser, isLoading: isLoadingUser } = useCurrentUser();
-  const roles = currentUser?.roles.map((role) => role.replace(/^ROLE_/, '')) ?? [];
-  const isManager = roles.includes(LAB_MANAGER);
-  const isStudent = roles.includes(STUDENT);
-  const managedLabId = getManagedLabId(currentUser);
 
   const { data: project, isError: isProjectError, error: projectError, isLoading: isLoadingProject, refetch: refetchProject } = useResearchProject(
     Number.isFinite(numericProjectId) ? numericProjectId : null
@@ -92,6 +92,10 @@ export function ResearchGroupDetailPage() {
   const { data: group, isError: isGroupError, error: groupError, isLoading: isLoadingGroup, refetch: refetchGroup } = useResearchGroup(
     Number.isFinite(numericGroupId) ? numericGroupId : null
   );
+  // Managing a project belongs to its Project Manager and Secretary; the server enforces the same rule.
+  const isManager = currentUser?.id != null && project != null
+    && (project.managerId === currentUser.id || project.secretaryId === currentUser.id);
+  const isStudent = !isManager;
   const userInGroup = group?.members?.find((m) => m.userId === currentUser?.id);
   const groupRole = group?.myGroupRole || group?.myRole || userInGroup?.role;
   const isLeader = groupRole === 'LEADER';
@@ -116,7 +120,7 @@ export function ResearchGroupDetailPage() {
   );
 
   if (!Number.isFinite(numericProjectId) || !Number.isFinite(numericGroupId)) {
-    return <Navigate to="/app/research" replace />;
+    return <Navigate to={basePath} replace />;
   }
 
   if (isLoadingUser || isLoadingProject || isLoadingGroup) {
@@ -158,12 +162,9 @@ export function ResearchGroupDetailPage() {
     );
   }
 
-  if (isManager && (!managedLabId || project.labId !== managedLabId)) {
-    return <Navigate to="/403" replace />;
-  }
 
   if (group.projectId !== project.id && project.groupId !== group.id) {
-    return <Navigate to="/app/research" replace />;
+    return <Navigate to={basePath} replace />;
   }
 
   // Security & Role check: currentUser must belong to the group
@@ -186,103 +187,57 @@ export function ResearchGroupDetailPage() {
 
   return (
     <section className="min-w-0 space-y-6">
-      {/* Premium Header */}
-      <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          {isStudent ? (
+      <header className="app-surface-elevated overflow-hidden rounded-2xl">
+        <div aria-hidden="true" className="h-1.5 bg-gradient-to-r from-teal-500 via-emerald-400 to-sky-400" />
+        <div className="p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-x-4">
             <Link
-              className="inline-flex min-h-11 items-center rounded-md border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 transition duration-150"
-              to="/app/research"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg text-sm font-semibold text-slate-600 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 dark:text-slate-300 dark:hover:text-white"
+              to={isStudent ? basePath : projectDetailPath(basePath, project.id)}
             >
-              {t('common.backToList')}
+              <ArrowLeft aria-hidden="true" className="h-4 w-4" />
+              {isStudent ? t('nav.myGroups') : project.title}
             </Link>
-          ) : (
-            <Link
-              className="inline-flex min-h-11 items-center rounded-md border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 transition duration-150"
-              to={`/app/research/projects/${project.id}`}
-            >
-              {t('common.back')}
-            </Link>
-          )}
-          <span className="min-w-0 break-words text-xs font-semibold text-slate-500 tracking-normal dark:text-slate-400">{t('research.groupTab.project')}: {project.title}</span>
-        </div>
-
-        <div className="mt-4 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h2 className="min-w-0 break-words text-2xl font-medium text-slate-950">{group.name}</h2>
-              <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-700 ring-1 ring-blue-100">
-                {t('research.groupTab.info')}
+            {project.code ? (
+              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold tracking-wide text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                {project.code}
               </span>
-            </div>
-            <p className="mt-2 max-w-4xl break-words text-sm leading-relaxed text-slate-600">
-              {group.objective || t('common.notUpdated')}
-            </p>
+            ) : null}
           </div>
+
+          <div className="mt-1 flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+            <div className="min-w-0">
+              <h2 className="break-words text-2xl font-semibold leading-tight text-slate-950 dark:text-white">{group.name}</h2>
+              <p className="mt-2 max-w-3xl break-words text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                {group.objective || t('common.notUpdated')}
+              </p>
+            </div>
+            <span className={`w-fit shrink-0 rounded-full px-3 py-1 text-xs font-semibold ring-1 ${getStatusClass(group.status)}`}>
+              {formatGroupStatus(group.status, locale)}
+            </span>
+          </div>
+
+          <dl className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <InfoTile icon={FolderKanban} label={t('research.groupTab.project')}>{project.title}</InfoTile>
+            <InfoTile icon={UserRound} label={t('research.role.leader')}>{group.leaderName || t('common.notUpdated')}</InfoTile>
+            {isStudent ? (
+              <InfoTile icon={UsersRound} label={t('research.group.myRole')}>
+                {isLeader ? t('research.role.leader') : t('research.role.member')}
+              </InfoTile>
+            ) : (
+              <InfoTile icon={UsersRound} label={t('research.groupTab.members')}>{group.members?.length ?? 0}</InfoTile>
+            )}
+            <InfoTile icon={CalendarDays} label={t('research.group.createdAt')}>{formatDate(group.createdAt, locale)}</InfoTile>
+          </dl>
         </div>
+      </header>
 
-        <dl className="mt-5 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-5 border-t border-slate-100 pt-5">
-          <div className="min-w-0 flex-1">
-            <dt className="font-semibold text-slate-500 text-xs tracking-normal dark:text-slate-400">{t('research.groupTab.project')}</dt>
-            <dd className="mt-1 text-slate-800 font-medium truncate leading-snug" title={project.title}>
-              {project.title}
-            </dd>
-          </div>
-          <div>
-            <dt className="font-semibold text-slate-500 text-xs tracking-normal dark:text-slate-400">{t('research.role.leader')}</dt>
-            <dd className="mt-1 text-slate-800 font-medium">{group.leaderName || t('common.notUpdated')}</dd>
-          </div>
-          {isStudent ? (
-            <div>
-              <dt className="font-semibold text-slate-500 text-xs tracking-normal dark:text-slate-400">{t('research.role.member')}</dt>
-              <dd className="mt-1">
-                <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ${
-                  isLeader ? 'bg-blue-50 text-blue-700 ring-blue-100' : 'bg-slate-50 text-slate-700 ring-slate-100'
-                }`}>
-                  {isLeader ? t('research.role.leader') : t('research.role.member')}
-                </span>
-              </dd>
-            </div>
-          ) : (
-            <div>
-              <dt className="font-semibold text-slate-500 text-xs tracking-normal dark:text-slate-400">{t('research.groupTab.members')}</dt>
-              <dd className="mt-1 text-slate-800 font-medium">{group.members?.length ?? 0}</dd>
-            </div>
-          )}
-          <div>
-            <dt className="font-semibold text-slate-500 text-xs tracking-normal dark:text-slate-400">{t('slot.statusLabel')}</dt>
-            <dd className="mt-1">
-              <span className="inline-flex rounded-full bg-slate-50 px-2.5 py-0.5 text-xs font-medium text-slate-700 ring-1 ring-slate-100">
-                {formatGroupStatus(group.status, locale)}
-              </span>
-            </dd>
-          </div>
-          <div>
-            <dt className="font-semibold text-slate-500 text-xs tracking-normal dark:text-slate-400">{t('common.submittedAt')}</dt>
-            <dd className="mt-1 text-slate-800 font-medium">{formatDate(group.createdAt, locale)}</dd>
-          </div>
-        </dl>
-      </div>
-
-      {/* Tabs list */}
-      <div className="research-detail-tabs gap-1" role="tablist" aria-label={t('research.groupTab.info')}>
-        {tabs.map((tab) => (
-          <button
-            className={`shrink-0 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold transition-all ${
-              activeTab === tab.value
-                ? 'border-blue-600 text-blue-600 font-medium'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
-            }`}
-            key={tab.value}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === tab.value}
-            onClick={() => handleTabChange(tab.value)}
-          >
-            {t(tab.labelKey)}
-          </button>
-        ))}
-      </div>
+      <DetailTabs
+        active={activeTab}
+        label={t('research.groupTab.info')}
+        onChange={handleTabChange}
+        tabs={tabs.map((tab) => ({ value: tab.value, label: t(tab.labelKey) }))}
+      />
 
       {/* Renders Tabs content */}
       {activeTab === 'overview' ? (
@@ -414,7 +369,7 @@ function GroupOverviewTab({
   isLeader: boolean;
   stats?: any;
 }) {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const canViewGroupManagement = isManager || isLeader;
   const { data: groupMilestones = [] } = useMilestonesByGroup(canViewGroupManagement ? group.id : null);
   const { data: myMilestones = [] } = useMyMilestonesByGroup(!canViewGroupManagement && isStudent ? group.id : null);
@@ -431,105 +386,57 @@ function GroupOverviewTab({
 
   return (
     <div className="space-y-6">
-      {/* Aggregate Cards Grid */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatItem
-          title={t('research.milestone.completed')}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <MetricCard
+          icon={Flag}
+          label={t('research.milestone.completed')}
+          tone="teal"
           value={`${completedMilestones}/${milestones.length}`}
         />
-        <StatItem
-          title={t('research.group.progress')}
-          value={`${taskCompletionRate}%`}
+        <MetricCard
+          icon={ListChecks}
+          label={t('research.group.progress')}
+          progress={taskCompletionRate}
+          suffix="%"
+          tone="emerald"
+          value={taskCompletionRate}
         />
-        <StatItem
-          title={t('research.groupTab.reports')}
-          value={reports.length}
-        />
-        <StatItem
-          title={t('research.groupTab.products')}
-          value={products.length}
-        />
+        <MetricCard icon={FileText} label={t('research.groupTab.reports')} tone="indigo" value={reports.length} />
+        <MetricCard icon={Package} label={t('research.groupTab.products')} tone="amber" value={products.length} />
       </div>
 
-      {isStudent && (
-        <div className="min-w-0 space-y-4 rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-          <h3 className="text-base font-medium text-slate-900 border-b border-slate-100 pb-3">{t('research.groupTab.info')}</h3>
-          <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 text-sm">
-            <div className="bg-slate-50/50 rounded-lg p-3.5 border border-slate-100 space-y-0.5 dark:border-slate-800 dark:bg-slate-950/40">
-              <dt className="font-semibold text-slate-500 text-xs tracking-normal dark:text-slate-400">{t('research.group.name')}</dt>
-              <dd className="break-words font-medium text-slate-900 text-base">{group.name}</dd>
-            </div>
-            <div className="bg-slate-50/50 rounded-lg p-3.5 border border-slate-100 space-y-0.5 dark:border-slate-800 dark:bg-slate-950/40">
-              <dt className="font-semibold text-slate-500 text-xs tracking-normal dark:text-slate-400">{t('research.group.leader')}</dt>
-              <dd className="font-medium text-slate-800">{group.leaderName || t('lab.notAssigned')}</dd>
-            </div>
-            <div className="bg-slate-50/50 rounded-lg p-3.5 border border-slate-100 space-y-0.5 dark:border-slate-800 dark:bg-slate-950/40">
-              <dt className="font-semibold text-slate-500 text-xs tracking-normal dark:text-slate-400">{t('research.group.myRole')}</dt>
-              <dd className="font-medium text-slate-800">
-                <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ${
-                  isLeader ? 'bg-blue-50 text-blue-700 ring-blue-100' : 'bg-slate-50 text-slate-700 ring-slate-100'
-                }`}>
-                  {isLeader ? t('research.role.leader') : t('research.role.member')}
-                </span>
-              </dd>
-            </div>
-            <div className="bg-slate-50/50 rounded-lg p-3.5 border border-slate-100 space-y-0.5 dark:border-slate-800 dark:bg-slate-950/40">
-              <dt className="font-semibold text-slate-500 text-xs tracking-normal dark:text-slate-400">{t('research.group.status')}</dt>
-              <dd>
-                <span className="inline-flex rounded-full bg-slate-50 px-2.5 py-0.5 text-xs font-medium text-slate-700 ring-1 ring-slate-100">
-                  {formatGroupStatus(group.status, locale)}
-                </span>
-              </dd>
-            </div>
-            <div className="bg-slate-50/50 rounded-lg p-3.5 border border-slate-100 space-y-0.5 dark:border-slate-800 dark:bg-slate-950/40">
-              <dt className="font-semibold text-slate-500 text-xs tracking-normal dark:text-slate-400">{t('research.group.createdAt')}</dt>
-              <dd className="font-medium text-slate-800">{formatDate(group.createdAt, locale)}</dd>
-            </div>
-          </dl>
-        </div>
-      )}
+      <div className="grid items-start gap-5 lg:grid-cols-3">
+        <SectionCard className="lg:col-span-2" title={t('research.group.plan')}>
+          <p className="whitespace-pre-line break-words text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+            {group.plan || t('research.group.noPlan')}
+          </p>
+          <h4 className="mt-5 border-t border-slate-200 pt-4 text-base font-semibold text-slate-950 dark:border-slate-700 dark:text-white">
+            {t('research.group.description')}
+          </h4>
+          <p className="mt-2 break-words text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+            {group.description || t('research.group.noDescription')}
+          </p>
+        </SectionCard>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        {/* Plan / Descriptions Card */}
-        <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm lg:col-span-2 space-y-4">
-          <div>
-            <h3 className="text-base font-medium text-slate-900">{t('research.group.plan')}</h3>
-            <p className="mt-2 break-words text-sm text-slate-600 leading-relaxed whitespace-pre-line">
-              {group.plan || t('research.group.noPlan')}
-            </p>
-          </div>
-          <div className="border-t border-slate-100 pt-4">
-            <h3 className="text-base font-medium text-slate-900">{t('research.group.description')}</h3>
-            <p className="mt-2 break-words text-sm text-slate-600 leading-relaxed">
-              {group.description || t('research.group.noDescription')}
-            </p>
-          </div>
-        </div>
-
-        {/* Members List Card */}
-        <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-          <h3 className="text-base font-medium text-slate-900">{t('research.group.membersCount', undefined, { count: group.members?.length ?? 0 })}</h3>
-          <div className="mt-4 divide-y divide-slate-100">
+        <SectionCard title={t('research.group.membersCount', undefined, { count: group.members?.length ?? 0 })}>
+          <ul className="space-y-3">
             {group.members?.map((member: any) => (
-              <div key={member.id} className="flex flex-col items-start gap-2 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0">
-                  <span className="block break-words font-semibold text-slate-900">{member.fullName || member.email}</span>
-                  <span className="block break-all text-xs text-slate-500">{member.email}</span>
+              <li className="flex items-center gap-3" key={member.id}>
+                <Avatar name={member.fullName || member.email} size="sm" />
+                <div className="min-w-0 flex-1">
+                  <p className="break-words text-sm font-semibold text-slate-900 dark:text-slate-100">{member.fullName || member.email}</p>
+                  <p className="break-all text-xs text-slate-500 dark:text-slate-400">{member.email}</p>
                 </div>
-                <span className={`rounded-full px-2 py-0.5 text-xs font-medium ring-1 ${
-                  member.role === 'LEADER'
-                    ? 'bg-blue-50 text-blue-700 ring-blue-100'
-                    : 'bg-slate-50 text-slate-700 ring-slate-100'
-                }`}>
+                <RolePill leader={member.role === 'LEADER'}>
                   {member.role === 'LEADER' ? t('research.role.leader') : t('research.role.member')}
-                </span>
-              </div>
+                </RolePill>
+              </li>
             ))}
             {!group.members?.length && (
-              <p className="py-3 text-sm text-slate-500 text-center">{t('research.group.noMembers')}</p>
+              <li className="py-3 text-center text-sm text-slate-500">{t('research.group.noMembers')}</li>
             )}
-          </div>
-        </div>
+          </ul>
+        </SectionCard>
       </div>
     </div>
   );
@@ -538,68 +445,36 @@ function GroupOverviewTab({
 // 2. Group Members Tab Subcomponent
 function GroupMembersTab({ group, isLeader }: { group: ResearchGroup; isLeader: boolean }) {
   const { locale, t } = useI18n();
+  if (!group.members?.length) {
+    return <EmptyState>{t('research.group.noMembersInGroup')}</EmptyState>;
+  }
+
   return (
-    <div className="min-w-0 space-y-6 rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
-      <div>
-        <h3 className="text-lg font-medium text-slate-950">{t('research.groupTab.members')}</h3>
-      </div>
-
-      <div className="space-y-3 md:hidden">
-        {group.members?.map((member) => (
-          <article className="min-w-0 rounded-lg border border-slate-200 p-4 text-sm" key={member.id}>
-            <h4 className="break-words font-semibold text-slate-900">{member.fullName || t('common.notUpdated')}</h4>
-            <p className="mt-1 break-all text-slate-600">{member.email}</p>
-            <dl className="mt-3 space-y-2">
-              <div><dt className="text-slate-500">{t('research.group.role')}</dt><dd className="mt-1 text-slate-900">{member.role === 'LEADER' ? t('research.role.leader') : t('research.role.member')}</dd></div>
-              <div><dt className="text-slate-500">{t('research.group.joinedAt')}</dt><dd className="mt-1 text-slate-900">{formatDate(member.joinedAt || group.createdAt, locale)}</dd></div>
-            </dl>
-          </article>
-        ))}
-        {!group.members?.length ? <EmptyState>{t('research.group.noMembersInGroup')}</EmptyState> : null}
-      </div>
-
-      <div aria-label={t('research.group.members')} role="region" tabIndex={0} className="hidden min-w-0 max-w-full overflow-x-auto overscroll-x-contain md:block">
-        <table className="w-full min-w-[40rem] text-left text-sm border-collapse">
-          <thead>
-            <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold tracking-normal text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
-              <th className="px-6 py-3 font-semibold">{t('research.group.fullName')}</th>
-              <th className="px-6 py-3 font-semibold">{t('common.email')}</th>
-              <th className="px-6 py-3 font-semibold">{t('research.group.role')}</th>
-              <th className="px-6 py-3 font-semibold">{t('research.group.joinedAt')}</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {group.members?.map((member) => (
-              <tr key={member.id} className="hover:bg-slate-50/55 transition duration-150">
-                <td className="px-6 py-4 font-semibold text-slate-900">
-                  {member.fullName || t('common.notUpdated')}
-                </td>
-                <td className="break-all px-6 py-4 text-slate-600">{member.email}</td>
-                <td className="px-6 py-4">
-                  <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ${
-                    member.role === 'LEADER'
-                      ? 'bg-blue-50 text-blue-700 ring-blue-100'
-                      : 'bg-slate-50 text-slate-700 ring-slate-100'
-                  }`}>
-                    {member.role === 'LEADER' ? t('research.role.leader') : t('research.role.member')}
-                  </span>
-                </td>
-                <td className="px-6 py-4 text-slate-500">
-                  {formatDate(member.joinedAt || group.createdAt, locale)}
-                </td>
-              </tr>
-            ))}
-            {!group.members?.length && (
-              <tr>
-                <td colSpan={4} className="px-6 py-8 text-center text-slate-500">
-                  {t('research.group.noMembersInGroup')}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-    </div>
+    <section aria-label={t('research.groupTab.members')} className="min-w-0 space-y-4">
+      <h3 className="text-lg font-semibold text-slate-950 dark:text-white">
+        {t('research.group.membersCount', undefined, { count: group.members.length })}
+      </h3>
+      <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {group.members.map((member) => {
+          const name = member.fullName || member.email || '';
+          return (
+            <li className="app-surface-elevated flex min-w-0 items-center gap-3 rounded-2xl p-4" key={member.id}>
+              <Avatar name={name} />
+              <div className="min-w-0 flex-1">
+                <p className="break-words font-semibold text-slate-950 dark:text-white">{name}</p>
+                <p className="break-all text-sm text-slate-500 dark:text-slate-400">{member.email}</p>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  {t('research.group.joinedAt')}: {formatDate(member.joinedAt || group.createdAt, locale)}
+                </p>
+              </div>
+              <RolePill leader={member.role === 'LEADER'}>
+                {member.role === 'LEADER' ? t('research.role.leader') : t('research.role.member')}
+              </RolePill>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 
@@ -607,83 +482,40 @@ function GroupMembersTab({ group, isLeader }: { group: ResearchGroup; isLeader: 
 function GroupProjectTab({ project }: { project: ResearchProject }) {
   const { locale, t } = useI18n();
 
-  function getProjectStatusClass(status: ResearchProject['status']) {
-    switch (status) {
-      case 'ONGOING':
-        return 'bg-emerald-50 text-emerald-700 ring-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-500/30';
-      case 'COMPLETED':
-        return 'bg-blue-50 text-blue-700 ring-blue-100 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-500/30';
-      case 'WAITING_REVIEW':
-        return 'bg-amber-50 text-amber-700 ring-amber-100 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-500/30';
-      case 'DRAFT':
-      case 'PLANNED':
-        return 'bg-slate-50 text-slate-700 ring-slate-100 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700';
-      default:
-        return 'bg-red-50 text-red-700 ring-red-100 dark:bg-red-950/60 dark:text-red-300 dark:ring-red-500/30';
-    }
-  }
+  const sections: Array<{ title: string; text: string }> = [
+    { title: t('research.group.details'), text: project.description || t('research.group.noProjectDescription') },
+    { title: t('research.group.objective'), text: project.objective || t('research.group.noProjectObjective') },
+    { title: t('research.group.requiredProducts'), text: project.requiredProducts || t('research.group.noRequiredProducts') },
+    { title: t('research.group.evaluationCriteria'), text: project.evaluationCriteria || t('research.group.noEvaluationCriteria') },
+  ];
 
   return (
-    <div className="min-w-0 space-y-6 rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
-        <div>
-          <h3 className="text-lg font-medium text-slate-950">{t('research.group.projectInfo')}</h3>
-        </div>
-        <span className={`inline-flex shrink-0 rounded-full px-3 py-1 text-xs font-medium ring-1 ${getProjectStatusClass(project.status)}`}>
-          {formatProjectStatus(project.status, locale)}
-        </span>
-      </div>
-
-      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-        <div className="rounded-lg border border-slate-100 bg-slate-50/50 p-4 space-y-1 dark:border-slate-800 dark:bg-slate-950/40">
-          <span className="block text-xs font-semibold text-slate-500 tracking-normal dark:text-slate-400">{t('research.group.projectName')}</span>
-          <span className="block break-words font-medium text-slate-900 text-sm leading-snug">{project.title}</span>
-        </div>
-        <div className="rounded-lg border border-slate-100 bg-slate-50/50 p-4 space-y-1 dark:border-slate-800 dark:bg-slate-950/40">
-          <span className="block text-xs font-semibold text-slate-500 tracking-normal dark:text-slate-400">{t('research.group.topic')}</span>
-          <span className="block font-semibold text-slate-800 text-sm">{project.researchDirection || t('common.notUpdated')}</span>
-        </div>
-        <div className="rounded-lg border border-slate-100 bg-slate-50/50 p-4 space-y-1 dark:border-slate-800 dark:bg-slate-950/40">
-          <span className="block text-xs font-semibold text-slate-500 tracking-normal dark:text-slate-400">{t('research.group.codeManager')}</span>
-          <span className="block font-semibold text-slate-800 text-sm">
-            {project.code || t('common.notUpdated')} — {project.managerName || t('lab.notAssigned')}
+    <div className="min-w-0 space-y-5">
+      <SectionCard
+        action={(
+          <span className={`rounded-full px-3 py-1 text-xs font-semibold ring-1 ${getStatusClass(project.status)}`}>
+            {formatProjectStatus(project.status, locale)}
           </span>
-        </div>
-        <div className="rounded-lg border border-slate-100 bg-slate-50/50 p-4 space-y-1 dark:border-slate-800 dark:bg-slate-950/40">
-          <span className="block text-xs font-semibold text-slate-500 tracking-normal dark:text-slate-400">{t('research.project.startDate')}</span>
-          <span className="block font-semibold text-slate-800 text-sm">{formatDate(project.startDate, locale)}</span>
-        </div>
-        <div className="rounded-lg border border-slate-100 bg-slate-50/50 p-4 space-y-1 dark:border-slate-800 dark:bg-slate-950/40 col-span-1 md:col-span-2">
-          <span className="block text-xs font-semibold text-slate-500 tracking-normal dark:text-slate-400">{t('research.project.expectedEndDate')}</span>
-          <span className="block font-semibold text-slate-800 text-sm">{formatDate(project.expectedEndDate, locale)}</span>
-        </div>
-      </div>
+        )}
+        title={t('research.group.projectInfo')}
+      >
+        <dl className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <InfoTile icon={FolderKanban} label={t('research.group.projectName')}>{project.title}</InfoTile>
+          <InfoTile icon={Flag} label={t('research.group.topic')}>{project.researchDirection || t('common.notUpdated')}</InfoTile>
+          <InfoTile icon={UserRound} label={t('research.group.codeManager')}>
+            {project.code || t('common.notUpdated')} · {project.managerName || t('lab.notAssigned')}
+          </InfoTile>
+          <InfoTile icon={CalendarDays} label={t('research.project.startDate')}>{formatDate(project.startDate, locale)}</InfoTile>
+          <InfoTile icon={CalendarDays} label={t('research.project.expectedEndDate')}>{formatDate(project.expectedEndDate, locale)}</InfoTile>
+        </dl>
+      </SectionCard>
 
-      <div className="border-t border-slate-100 pt-5 space-y-5">
-        <div>
-          <h4 className="text-sm font-medium text-slate-900 tracking-normal dark:text-slate-100">{t('research.group.details')}</h4>
-          <p className="mt-2 break-words text-sm text-slate-600 leading-relaxed whitespace-pre-line">
-            {project.description || t('research.group.noProjectDescription')}
-          </p>
-        </div>
-        <div>
-          <h4 className="text-sm font-medium text-slate-900 tracking-normal dark:text-slate-100">{t('research.group.objective')}</h4>
-          <p className="mt-2 break-words text-sm text-slate-600 leading-relaxed whitespace-pre-line">
-            {project.objective || t('research.group.noProjectObjective')}
-          </p>
-        </div>
-        <div>
-          <h4 className="text-sm font-medium text-slate-900 tracking-normal dark:text-slate-100">{t('research.group.requiredProducts')}</h4>
-          <p className="mt-2 break-words text-sm text-slate-600 leading-relaxed whitespace-pre-line bg-blue-50/30 rounded-lg p-4 border border-blue-100/50 dark:border-blue-900/50 dark:bg-blue-950/30">
-            {project.requiredProducts || t('research.group.noRequiredProducts')}
-          </p>
-        </div>
-        <div>
-          <h4 className="text-sm font-medium text-slate-900 tracking-normal dark:text-slate-100">{t('research.group.evaluationCriteria')}</h4>
-          <p className="mt-2 break-words text-sm text-slate-600 leading-relaxed whitespace-pre-line bg-emerald-50/20 rounded-lg p-4 border border-emerald-100/30 dark:border-emerald-900/50 dark:bg-emerald-950/30">
-            {project.evaluationCriteria || t('research.group.noEvaluationCriteria')}
-          </p>
-        </div>
+      <div className="grid items-start gap-5 lg:grid-cols-2">
+        {sections.map((section) => (
+          <SectionCard key={section.title} title={section.title}>
+            <p className="whitespace-pre-line break-words text-sm leading-relaxed text-slate-600 dark:text-slate-300">{section.text}</p>
+          </SectionCard>
+        ))}
       </div>
     </div>
   );
@@ -994,24 +826,3 @@ function LeaderMilestonesWrapper({
   );
 }
 
-
-function StatItem({
-  title,
-  value,
-}: {
-  title: string;
-  value: string | number;
-}) {
-  return (
-    <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-      <div>
-        <span className="block text-xs font-semibold text-slate-500 tracking-normal dark:text-slate-400">
-          {title}
-        </span>
-        <span className="block mt-1 text-2xl font-medium text-slate-900 leading-none">
-          {value}
-        </span>
-      </div>
-    </div>
-  );
-}

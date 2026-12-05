@@ -20,6 +20,7 @@ import com.web.labportalbackend.common.enums.PenaltyStatus;
 import com.web.labportalbackend.common.enums.PenaltyType;
 import com.web.labportalbackend.common.enums.TimeSlotStatus;
 import com.web.labportalbackend.common.email.BookingEmailData;
+import com.web.labportalbackend.lab.service.FacilityNotificationService;
 import com.web.labportalbackend.notification.enums.NotificationEventType;
 import com.web.labportalbackend.notification.enums.NotificationTargetModule;
 import com.web.labportalbackend.notification.service.NotificationEmitter;
@@ -30,8 +31,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -51,6 +58,10 @@ public class BookingTaskServiceImpl implements BookingTaskService {
     private final SystemConfigService systemConfigService;
     private final NotificationEmitter notificationEmitter;
     private final BookingOutboxService bookingOutboxService;
+    private final FacilityNotificationService facilityNotificationService;
+
+    private static final DateTimeFormatter SLOT_TIME_FORMAT =
+            DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(ZoneId.of("Asia/Ho_Chi_Minh"));
 
     @Override
     @Scheduled(cron = "${booking.task.cron:0 * * * * *}")
@@ -58,6 +69,7 @@ public class BookingTaskServiceImpl implements BookingTaskService {
     public int processNoShows() {
         Instant cutoff = checkinCutoff();
         List<Booking> candidates = bookingRepository.findNoShowCandidates(BookingStatus.APPROVED, cutoff);
+        Map<Long, List<Booking>> noShowsBySlot = new LinkedHashMap<>();
 
         for (Booking booking : candidates) {
             booking.setStatus(BookingStatus.NO_SHOW);
@@ -86,12 +98,29 @@ public class BookingTaskServiceImpl implements BookingTaskService {
                             + booking.getLab().getLabName() + ". Hệ thống đã ghi nhận vi phạm vắng mặt không thông báo.",
                     NotificationTargetModule.BOOKING, booking.getId(), null);
             enqueueBookingEmail(booking, BookingEmailType.NO_SHOW, NO_SHOW_REASON);
+            noShowsBySlot.computeIfAbsent(booking.getTimeSlot().getId(), id -> new ArrayList<>()).add(booking);
         }
+        noShowsBySlot.values().forEach(this::notifyFacilityOfNoShows);
 
         if (!candidates.isEmpty()) {
             log.info("Processed {} no-show booking(s)", candidates.size());
         }
         return candidates.size();
+    }
+
+    /** One message per session, however many students did not show up, so the people in charge are not flooded. */
+    private void notifyFacilityOfNoShows(List<Booking> noShows) {
+        TimeSlot slot = noShows.get(0).getTimeSlot();
+        String names = noShows.stream()
+                .map(booking -> booking.getUser().getFullName() == null || booking.getUser().getFullName().isBlank()
+                        ? booking.getUser().getUsername() : booking.getUser().getFullName())
+                .collect(Collectors.joining(", "));
+        facilityNotificationService.notifyFacilityManagers(NotificationEventType.BOOKING_NO_SHOW_REPORTED,
+                "Sinh viên vắng mặt trong ca sử dụng",
+                noShows.size() + " sinh viên không check-in cho ca " + SLOT_TIME_FORMAT.format(slot.getStartTime())
+                        + " - " + SLOT_TIME_FORMAT.format(slot.getEndTime()) + ": " + names
+                        + ". Hệ thống đã ghi nhận vi phạm vắng mặt không thông báo.",
+                NotificationTargetModule.BOOKING, slot.getId(), true);
     }
 
     @Override

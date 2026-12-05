@@ -25,6 +25,7 @@ public interface ProjectRepository extends JpaRepository<ProjectEntity, Long> {
               AND EXISTS (SELECT r.id FROM User roleActor JOIN roleActor.roles r
                           WHERE roleActor.id = :actorId AND r.name = :selectedRoleName)
               AND ((:selectedRoleName = 'LAB_MANAGER' AND l.manager.id = :actorId)
+                   OR (:selectedRoleName = 'STUDENT' AND (p.manager.id = :actorId OR p.secretary.id = :actorId))
                    OR (:selectedRoleName = 'STUDENT' AND (
                        EXISTS (SELECT gm.id FROM GroupMemberEntity gm JOIN gm.group g
                                WHERE gm.user.id = :actorId AND gm.active = true AND gm.deleted = false
@@ -59,13 +60,103 @@ public interface ProjectRepository extends JpaRepository<ProjectEntity, Long> {
     @EntityGraph(attributePaths = "group")
     List<ProjectEntity> findByGroupId(Long groupId);
 
-    @EntityGraph(attributePaths = {"lab", "group", "group.lab", "topic", "manager", "createdBy"})
+    @EntityGraph(attributePaths = {"lab", "group", "group.lab", "topic", "manager", "createdBy", "secretary", "reviewedBy"})
     Optional<ProjectEntity> findByIdAndDeletedFalseAndActiveTrue(Long id);
+
+    @EntityGraph(attributePaths = {"lab", "topic", "manager", "createdBy", "secretary"})
+    @Query("""
+            SELECT p FROM ProjectEntity p
+            WHERE p.deleted = false AND p.active = true
+            ORDER BY p.id DESC
+            """)
+    List<ProjectEntity> findAllVisibleToAdmin();
+
+    /** Projects the user leads, assists as secretary, belongs to, or whose group the user belongs to. */
+    @EntityGraph(attributePaths = {"lab", "topic", "manager", "createdBy", "secretary"})
+    @Query("""
+            SELECT DISTINCT p FROM ProjectEntity p
+            WHERE p.deleted = false AND p.active = true
+              AND (p.manager.id = :userId OR p.secretary.id = :userId
+                   OR (p.approvedAt IS NOT NULL
+                       AND (EXISTS (SELECT m.id FROM ProjectMemberEntity m
+                                    WHERE m.project.id = p.id AND m.user.id = :userId
+                                      AND m.active = true AND m.deleted = false)
+                            OR EXISTS (SELECT gm.id FROM GroupMemberEntity gm JOIN gm.group g
+                                       WHERE gm.user.id = :userId AND gm.active = true AND gm.deleted = false
+                                         AND g.active = true AND g.deleted = false
+                                         AND (g.project.id = p.id OR p.group.id = g.id)))))
+            ORDER BY p.id DESC
+            """)
+    List<ProjectEntity> findVisibleToUser(@Param("userId") Long userId);
+
+    /** Projects the Senior Manager sees: waiting for review, plus the ones created by themselves. */
+    @EntityGraph(attributePaths = {"lab", "topic", "manager", "createdBy", "secretary"})
+    @Query("""
+            SELECT p FROM ProjectEntity p
+            WHERE p.deleted = false AND p.active = true
+              AND (p.approvalStatus = com.web.labportalbackend.research.enums.ProjectApprovalStatus.PENDING
+                   OR p.manager.id = :userId OR p.createdBy.id = :userId)
+            ORDER BY p.id DESC
+            """)
+    List<ProjectEntity> findVisibleToApprover(@Param("userId") Long userId);
+
+    @EntityGraph(attributePaths = {"lab", "topic", "manager"})
+    @Query("""
+            SELECT p FROM ProjectEntity p
+            WHERE p.deleted = false AND p.active = true
+              AND p.approvalStatus = com.web.labportalbackend.research.enums.ProjectApprovalStatus.APPROVED
+            ORDER BY p.id DESC
+            """)
+    List<ProjectEntity> findApprovedCatalog();
+
+    /** A user is a Member when they lead, assist, or belong to at least one project that has been approved. */
+    @Query("""
+            SELECT COUNT(p) > 0 FROM ProjectEntity p
+            WHERE p.deleted = false AND p.active = true
+              AND p.approvedAt IS NOT NULL
+              AND (p.manager.id = :userId OR p.secretary.id = :userId
+                   OR EXISTS (SELECT m.id FROM ProjectMemberEntity m
+                              WHERE m.project.id = p.id AND m.user.id = :userId
+                                AND m.active = true AND m.deleted = false))
+            """)
+    boolean isMemberOfAnyApprovedProject(@Param("userId") Long userId);
+
+    @Query("""
+            SELECT p FROM ProjectEntity p
+            WHERE p.deleted = false AND p.active = true AND p.manager.id = :managerId
+            """)
+    List<ProjectEntity> findByManagerId(@Param("managerId") Long managerId);
+
+    @Query("""
+            SELECT p FROM ProjectEntity p
+            WHERE p.deleted = false AND p.active = true AND p.secretary.id = :secretaryId
+            """)
+    List<ProjectEntity> findBySecretaryId(@Param("secretaryId") Long secretaryId);
+
+    /** Active users who count as Members, in a stable order; used to rotate cleaning duty. */
+    @Query("""
+            SELECT u FROM User u
+            WHERE u.active = true AND u.deleted = false
+              AND EXISTS (SELECT p.id FROM ProjectEntity p
+                          WHERE p.deleted = false AND p.active = true AND p.approvedAt IS NOT NULL
+                            AND (p.manager.id = u.id OR p.secretary.id = u.id
+                                 OR EXISTS (SELECT m.id FROM ProjectMemberEntity m
+                                            WHERE m.project.id = p.id AND m.user.id = u.id
+                                              AND m.active = true AND m.deleted = false)))
+            ORDER BY u.id ASC
+            """)
+    List<com.web.labportalbackend.auth.entity.User> findFacilityMembers();
 
     long countByGroupIdAndDeletedFalseAndActiveTrue(Long groupId);
 
     @Query("SELECT COUNT(p) FROM ProjectEntity p WHERE p.status = :status AND p.deleted = false AND p.active = true")
     long countActiveByStatus(@Param("status") ProjectStatus status);
+
+    @Query("SELECT COUNT(p) FROM ProjectEntity p WHERE p.deleted = false AND p.active = true")
+    long countAllActive();
+
+    @Query("SELECT COUNT(p) FROM ProjectEntity p WHERE p.approvalStatus = :status AND p.deleted = false AND p.active = true")
+    long countActiveByApprovalStatus(@Param("status") com.web.labportalbackend.research.enums.ProjectApprovalStatus status);
 
     @Query("SELECT COUNT(p) FROM ProjectEntity p WHERE p.lab.id = :labId AND p.status = :status AND p.deleted = false AND p.active = true")
     long countActiveByLabIdAndStatus(
@@ -84,6 +175,7 @@ public interface ProjectRepository extends JpaRepository<ProjectEntity, Long> {
               AND EXISTS (SELECT r.id FROM User roleActor JOIN roleActor.roles r
                           WHERE roleActor.id = :actorId AND r.name = :selectedRoleName)
               AND ((:selectedRoleName = 'LAB_MANAGER' AND l.manager.id = :actorId)
+                   OR (:selectedRoleName = 'STUDENT' AND (p.manager.id = :actorId OR p.secretary.id = :actorId))
                    OR (:selectedRoleName = 'STUDENT' AND (EXISTS (SELECT gm.id FROM GroupMemberEntity gm JOIN gm.group g
                               WHERE gm.user.id = :actorId AND gm.active = true AND gm.deleted = false
                                 AND g.active = true AND g.deleted = false

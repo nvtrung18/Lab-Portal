@@ -77,7 +77,8 @@ class FaceCheckinServiceImplTest {
     void setUp() {
         service = new FaceCheckinServiceImpl(userRepository, bookingRepository, consentRepository,
                 profileRepository, configRepository, new CheckinWindowPolicy(systemConfigService), processingClient, cipher,
-                writer, new ObjectMapper(), checkinService);
+                writer, new ObjectMapper(), checkinService,
+                com.web.labportalbackend.lab.security.TestFacilityAccess.service());
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken("manager", "n/a", List.of()));
         when(userRepository.findByEmailOrUsername("manager", "manager")).thenReturn(Optional.of(manager));

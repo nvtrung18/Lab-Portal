@@ -20,6 +20,7 @@ import com.web.labportalbackend.booking.repository.StudentSelfCheckinLogReposito
 import com.web.labportalbackend.booking.service.CheckinService;
 import com.web.labportalbackend.booking.service.CheckinWindowPolicy;
 import com.web.labportalbackend.common.enums.BookingStatus;
+import com.web.labportalbackend.common.email.AfterCommitEmailSender;
 import com.web.labportalbackend.common.email.BookingEmailData;
 import com.web.labportalbackend.common.enums.TimeSlotStatus;
 import com.web.labportalbackend.common.location.GeoDistance;
@@ -80,6 +81,8 @@ public class CheckinServiceImpl implements CheckinService {
     private final AuditLogService auditLogService;
     private final NotificationEmitter notificationEmitter;
     private final BookingOutboxService bookingOutboxService;
+    private final com.web.labportalbackend.lab.security.FacilityAccessService facilityAccessService;
+    private final AfterCommitEmailSender emailSender;
 
     @Override
     @Transactional
@@ -159,8 +162,8 @@ public class CheckinServiceImpl implements CheckinService {
             throw new IllegalStateException("Đã quá thời gian check-in.");
         }
 
-        User manager = booking.getLab().getManager();
-        if (manager == null) {
+        List<User> managers = facilityAccessService.requestRecipients();
+        if (managers.isEmpty()) {
             throw new IllegalStateException("PTN chưa có quản lý để duyệt yêu cầu QR.");
         }
         String existingRequestId = redisTemplate.opsForValue().get(qrRequestBookingKey(bookingId));
@@ -172,9 +175,14 @@ public class CheckinServiceImpl implements CheckinService {
         String requestId = UUID.randomUUID().toString();
         QrRequest request = new QrRequest(requestId, bookingId, currentUser.getId(), booking.getLab().getId(),
                 fallbackReason, normalizedReason, "PENDING", null, requestExpiresAt);
-        notificationEmitter.emit(manager.getId(), NotificationEventType.QR_CHECKIN_REQUESTED,
-                "Yêu cầu QR check-in", currentUser.getFullName() + " xin QR cho ca #" + booking.getId()
-                        + ". Lý do: " + normalizedReason, NotificationTargetModule.FACE, booking.getId(), null);
+        // Every facility manager hears about the request, so whoever is on duty can review it.
+        String requestTitle = "Yêu cầu QR check-in";
+        String requestMessage = currentUser.getFullName() + " xin QR cho ca #" + booking.getId()
+                + ". Lý do: " + normalizedReason;
+        notificationEmitter.emitToActiveRecipients(managers.stream().map(User::getId).toList(),
+                NotificationEventType.QR_CHECKIN_REQUESTED, requestTitle, requestMessage,
+                NotificationTargetModule.FACE, booking.getId(), null);
+        emailSender.send(managers.stream().map(User::getEmail).toList(), requestTitle, requestMessage);
         writeQrRequest(request, ttl);
         redisTemplate.opsForValue().set(qrRequestBookingKey(bookingId), requestId, ttl);
         redisTemplate.opsForSet().add(qrRequestLabKey(booking.getLab().getId()), requestId);
@@ -259,11 +267,13 @@ public class CheckinServiceImpl implements CheckinService {
         QrRequest reviewed = new QrRequest(request.requestId(), request.bookingId(), request.studentId(), request.labId(),
                 request.fallbackReason(), request.reason(), approved ? "APPROVED" : "REJECTED", token, reviewedExpiresAt);
         writeQrRequest(reviewed, remaining);
+        String reviewTitle = approved ? "Yêu cầu QR đã được duyệt" : "Yêu cầu QR đã bị từ chối";
+        String reviewMessage = approved ? "Quản lý CSVC đã duyệt yêu cầu QR check-in của bạn."
+                : "Quản lý CSVC đã từ chối yêu cầu QR check-in của bạn.";
         notificationEmitter.emit(request.studentId(), NotificationEventType.QR_CHECKIN_REVIEWED,
-                approved ? "Yêu cầu QR đã được duyệt" : "Yêu cầu QR đã bị từ chối",
-                approved ? "Quản lý PTN đã duyệt yêu cầu QR check-in của bạn."
-                        : "Quản lý PTN đã từ chối yêu cầu QR check-in của bạn.",
-                NotificationTargetModule.FACE, request.bookingId(), null);
+                reviewTitle, reviewMessage, NotificationTargetModule.FACE, request.bookingId(), null);
+        userRepository.findById(request.studentId())
+                .ifPresent(student -> emailSender.send(List.of(student.getEmail()), reviewTitle, reviewMessage));
         return toManagerResponse(reviewed);
     }
 
@@ -271,8 +281,8 @@ public class CheckinServiceImpl implements CheckinService {
     @Transactional
     public BookingResponse confirmByCurrentManager(String token) {
         User currentUser = getCurrentUser();
-        if (!currentUser.hasRole("LAB_MANAGER")) {
-            throw new AccessDeniedException("Chỉ quản lý PTN mới được xác nhận có mặt.");
+        if (!facilityAccessService.canManageFacility(currentUser)) {
+            throw new AccessDeniedException("Chỉ Quản lý CSVC mới được xác nhận có mặt.");
         }
 
         String normalizedToken = token == null ? "" : token.trim();
@@ -305,8 +315,8 @@ public class CheckinServiceImpl implements CheckinService {
     @Transactional
     public BookingResponse manualCheckinByCurrentManager(Long bookingId, String reason) {
         User currentUser = getCurrentUser();
-        if (!currentUser.hasRole("LAB_MANAGER")) {
-            throw new AccessDeniedException("Chỉ quản lý PTN mới được check-in thủ công.");
+        if (!facilityAccessService.canManageFacility(currentUser)) {
+            throw new AccessDeniedException("Chỉ Quản lý CSVC mới được check-in thủ công.");
         }
         String normalizedReason = normalizeManualReason(reason);
         Booking booking = bookingRepository.findById(bookingId)
@@ -347,9 +357,7 @@ public class CheckinServiceImpl implements CheckinService {
     }
 
     private void validateManagerCanConfirm(Booking booking, User manager) {
-        Laboratory managedLab = laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())
-                .orElseThrow(() -> new AccessDeniedException("Quản lý PTN chưa được phân công phòng thí nghiệm."));
-        if (!booking.getLab().getId().equals(managedLab.getId())) {
+        if (!facilityAccessService.canManageFacility(manager)) {
             throw new AccessDeniedException("Bạn không có quyền xác nhận cho PTN này.");
         }
         validateBookingCanCheckIn(booking);
@@ -357,9 +365,7 @@ public class CheckinServiceImpl implements CheckinService {
     }
 
     private void validateManagerCanConfirmQr(Booking booking, User manager) {
-        Laboratory managedLab = laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())
-                .orElseThrow(() -> new AccessDeniedException("Quản lý PTN chưa được phân công phòng thí nghiệm."));
-        if (!booking.getLab().getId().equals(managedLab.getId())) {
+        if (!facilityAccessService.canManageFacility(manager)) {
             throw new AccessDeniedException("Bạn không có quyền xác nhận cho PTN này.");
         }
         validateBookingCanCheckIn(booking);
@@ -485,9 +491,9 @@ public class CheckinServiceImpl implements CheckinService {
     }
 
     private Laboratory getManagedLab(User manager) {
-        if (!manager.hasRole("LAB_MANAGER")) throw new AccessDeniedException("Chỉ quản lý PTN mới được xử lý yêu cầu QR.");
-        return laboratoryRepository.findFirstByManagerIdAndDeletedFalse(manager.getId())
-                .orElseThrow(() -> new AccessDeniedException("Quản lý PTN chưa được phân công phòng thí nghiệm."));
+        if (!facilityAccessService.canManageFacility(manager)) throw new AccessDeniedException("Chỉ Quản lý CSVC mới được xử lý yêu cầu QR.");
+        return laboratoryRepository.findFirstByDeletedFalseOrderByIdAsc()
+                .orElseThrow(() -> new AccessDeniedException("PTN ALELA Network chưa được khởi tạo."));
     }
 
     private QrFallbackToken parseTokenValue(String tokenValue) {

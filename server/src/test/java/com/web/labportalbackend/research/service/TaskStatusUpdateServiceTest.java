@@ -72,7 +72,7 @@ class TaskStatusUpdateServiceTest {
         lenient().when(taskPermissionHelper.isMemberInTaskGroup(anyLong(), any(TaskEntity.class))).thenReturn(false);
         lenient().when(taskPermissionHelper.resolveStatusAuthorizationScope(any(TaskEntity.class)))
                 .thenReturn(new TaskPermissionHelper.StatusAuthorizationScope(true, 1L));
-        lenient().when(taskPermissionHelper.isLaboratoryManagedByForStatusAuthorization(1L, 2L))
+        lenient().when(taskPermissionHelper.isProjectManagedByForStatusAuthorization(1L, 2L))
                 .thenReturn(true);
         lenient().when(systemConfigService.getConfigForStatusAuthorization())
                 .thenReturn(config(true));
@@ -218,7 +218,7 @@ class TaskStatusUpdateServiceTest {
         order.verify(userRepository).findByIdForStatusAuthorization(2L);
         order.verify(taskPermissionHelper).resolveStatusAuthorizationScope(locked);
         order.verify(taskPermissionHelper)
-                .isLaboratoryManagedByForStatusAuthorization(1L, 2L);
+                .isProjectManagedByForStatusAuthorization(1L, 2L);
         verify(taskPermissionHelper, times(1))
                 .isManagerOfTaskProjectOrLab(eq(2L), same(initial));
         verify(taskPermissionHelper, never()).isManagerOfTaskProjectOrLab(eq(2L), same(locked));
@@ -323,7 +323,7 @@ class TaskStatusUpdateServiceTest {
         when(taskPermissionHelper.isMemberInTaskGroup(eq(2L), same(initial))).thenReturn(true);
         when(taskPermissionHelper.resolveStatusAuthorizationScope(any(TaskEntity.class)))
                 .thenReturn(new TaskPermissionHelper.StatusAuthorizationScope(true, 1L));
-        when(taskPermissionHelper.isLaboratoryManagedByForStatusAuthorization(1L, 2L))
+        when(taskPermissionHelper.isProjectManagedByForStatusAuthorization(1L, 2L))
                 .thenReturn(false);
         when(taskPermissionHelper.findGroupRoleForStatusAuthorization(2L, locked))
                 .thenReturn(com.web.labportalbackend.research.enums.GroupRole.LEADER);
@@ -362,7 +362,7 @@ class TaskStatusUpdateServiceTest {
         order.verify(userRepository).findByIdForStatusAuthorization(2L);
         order.verify(taskPermissionHelper).resolveStatusAuthorizationScope(locked);
         order.verify(taskPermissionHelper)
-                .isLaboratoryManagedByForStatusAuthorization(1L, 2L);
+                .isProjectManagedByForStatusAuthorization(1L, 2L);
         order.verify(taskPermissionHelper).findGroupRoleForStatusAuthorization(2L, locked);
     }
 
@@ -391,7 +391,7 @@ class TaskStatusUpdateServiceTest {
         order.verify(userRepository).findByIdForStatusAuthorization(2L);
         order.verify(taskPermissionHelper).resolveStatusAuthorizationScope(locked);
         order.verify(taskPermissionHelper)
-                .isLaboratoryManagedByForStatusAuthorization(1L, 2L);
+                .isProjectManagedByForStatusAuthorization(1L, 2L);
         order.verify(systemConfigService).getConfigForStatusAuthorization();
         order.verify(reportRepository).findLatestApprovedForStatusAuthorization(20L);
     }

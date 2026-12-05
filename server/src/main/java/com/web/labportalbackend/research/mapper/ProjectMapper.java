@@ -1,5 +1,6 @@
 package com.web.labportalbackend.research.mapper;
 
+import com.web.labportalbackend.auth.entity.User;
 import com.web.labportalbackend.research.dto.response.ProjectDetailResponse;
 import com.web.labportalbackend.research.dto.response.ProjectResponse;
 import com.web.labportalbackend.research.entity.ProjectEntity;
@@ -8,6 +9,13 @@ import lombok.NoArgsConstructor;
 
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ProjectMapper {
+
+    private static String displayName(User user) {
+        if (user == null) {
+            return null;
+        }
+        return user.getFullName() != null ? user.getFullName() : user.getEmail();
+    }
 
     public static ProjectResponse toResponse(ProjectEntity project) {
         return ProjectResponse.builder()
@@ -38,6 +46,12 @@ public final class ProjectMapper {
                 .endDate(project.getEndDate())
                 .expectedEndDate(project.getEndDate())
                 .createdAt(project.getCreatedAt())
+                .approvalStatus(project.getApprovalStatus())
+                .rejectionReason(project.getRejectionReason())
+                .managerId(project.getManager() != null ? project.getManager().getId() : null)
+                .secretaryId(project.getSecretary() != null ? project.getSecretary().getId() : null)
+                .secretaryName(displayName(project.getSecretary()))
+                .submittedAt(project.getSubmittedAt())
                 .build();
     }
 
@@ -70,6 +84,12 @@ public final class ProjectMapper {
                 .endDate(project.getEndDate())
                 .expectedEndDate(project.getEndDate())
                 .createdAt(project.getCreatedAt())
+                .approvalStatus(project.getApprovalStatus())
+                .rejectionReason(project.getRejectionReason())
+                .managerId(project.getManager() != null ? project.getManager().getId() : null)
+                .secretaryId(project.getSecretary() != null ? project.getSecretary().getId() : null)
+                .secretaryName(displayName(project.getSecretary()))
+                .submittedAt(project.getSubmittedAt())
                 .updatedAt(project.getUpdatedAt())
                 .build();
     }

@@ -1,7 +1,7 @@
 import { Bell, BellRing, CheckCheck, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 
-import { Button, EmptyState, ErrorState } from '../../../shared/components';
+import { Button, EmptyState, ErrorState, PageHeader } from '../../../shared/components';
 import { useI18n } from '../../../shared/i18n';
 import { useMarkAllNotificationsRead, useMarkNotificationRead, useNotifications } from '../hooks';
 import type { NotificationItem } from '../types';
@@ -60,24 +60,23 @@ export function NotificationsPage() {
   const markAllRead = useMarkAllNotificationsRead();
 
   return (
-    <section className="mx-auto max-w-5xl">
-      <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <header>
-          <p className="text-sm font-semibold tracking-normal text-slate-500 dark:text-slate-400">{t('notifications.center')}</p>
-          <h1 className="mt-1 text-2xl font-semibold text-slate-950 dark:text-white">{t('common.notifications')}</h1>
-        </header>
-        <Button
-          className="self-start dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-          disabled={!data?.unreadCount}
-          loading={markAllRead.isPending}
-          loadingText={t('notifications.updating')}
-          variant="outline"
-          onClick={() => markAllRead.mutate()}
-        >
-          <CheckCheck aria-hidden="true" className="h-4 w-4" />
-          {t('notifications.markAllRead')} {data?.unreadCount ? `(${data.unreadCount})` : ''}
-        </Button>
-      </div>
+    <section className="mx-auto max-w-5xl space-y-5">
+      <PageHeader
+        actions={(
+          <Button
+            disabled={!data?.unreadCount}
+            loading={markAllRead.isPending}
+            loadingText={t('notifications.updating')}
+            variant="outline"
+            onClick={() => markAllRead.mutate()}
+          >
+            <CheckCheck aria-hidden="true" className="h-4 w-4" />
+            {t('notifications.markAllRead')} {data?.unreadCount ? `(${data.unreadCount})` : ''}
+          </Button>
+        )}
+        icon={Bell}
+        title={t('common.notifications')}
+      />
 
       <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
         {isLoading ? (

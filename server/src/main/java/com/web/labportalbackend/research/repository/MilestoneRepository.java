@@ -78,6 +78,7 @@ public interface MilestoneRepository extends JpaRepository<MilestoneEntity, Long
               AND EXISTS (SELECT r.id FROM User roleActor JOIN roleActor.roles r
                           WHERE roleActor.id = :actorId AND r.name = :selectedRoleName)
               AND ((:selectedRoleName = 'LAB_MANAGER' AND l.manager.id = :actorId)
+                   OR (:selectedRoleName = 'STUDENT' AND (p.manager.id = :actorId OR p.secretary.id = :actorId))
                    OR (:selectedRoleName = 'STUDENT' AND (EXISTS (SELECT gm.id FROM GroupMemberEntity gm
                                                       WHERE gm.user.id = :actorId AND gm.group.id = g.id
                                                         AND gm.active = true AND gm.deleted = false)

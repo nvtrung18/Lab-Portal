@@ -1,1 +1,1 @@
-export {};
+export { useSaveShortcut } from './useSaveShortcut';

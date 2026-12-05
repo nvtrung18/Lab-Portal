@@ -261,7 +261,7 @@ class AiContextAuthorizationProjectionIntegrationTest {
     void ownBookingAndMemberSlotDraftProjectionFamiliesRequireCurrentMembershipAndNoExistingBooking() {
         User actor = grantRole(users.saveAndFlush(user("lab-member-projection")), STUDENT_ROLE);
         Laboratory lab = labs.saveAndFlush(lab("Member Projection Lab"));
-        entityManager.persist(new Membership(actor, lab, "MEMBER"));
+        entityManager.persist(approvedProjectLedBy(lab, actor));
         Instant future = Instant.now().plusSeconds(3600);
         TimeSlot slot = new TimeSlot(lab, future, future.plusSeconds(3600), 1, TimeSlotStatus.AVAILABLE);
         entityManager.persist(slot);
@@ -543,7 +543,7 @@ class AiContextAuthorizationProjectionIntegrationTest {
         Laboratory lab = labs.saveAndFlush(lab("Dual Role Lab"));
         lab.setManager(actor);
         labs.saveAndFlush(lab);
-        entityManager.persist(new Membership(actor, lab, "MEMBER"));
+        entityManager.persist(approvedProjectLedBy(lab, actor));
         TimeSlot slot = new TimeSlot(lab, Instant.now().plusSeconds(3600), Instant.now().plusSeconds(7200),
                 1, TimeSlotStatus.AVAILABLE);
         entityManager.persist(slot);
@@ -605,6 +605,12 @@ class AiContextAuthorizationProjectionIntegrationTest {
     private static AuditLog auditLog(User actor) { AuditLog log = new AuditLog(); log.setActorId(actor.getId()); log.setActorName(actor.getUsername()); log.setAction(AuditAction.CREATE_LAB); log.setModule(AuditModule.LAB); log.setDescription("audit detail not returned by the summary projection"); return log; }
     private static Laboratory lab(String name) { Laboratory lab = new Laboratory(); lab.setLabName(name); lab.setLocation("Room"); lab.setCapacity(4); lab.setStatus(LabStatus.AVAILABLE); return lab; }
     private static GroupEntity group(Laboratory lab, User leader, String name) { return GroupEntity.builder().lab(lab).leader(leader).name(name).build(); }
+    /** Membership is derived from approved projects: leading one makes the user a member of the lab. */
+    private static ProjectEntity approvedProjectLedBy(Laboratory lab, User lead) {
+        return ProjectEntity.builder().lab(lab).title("Approved project").description("approved")
+                .status(ProjectStatus.ONGOING).startDate(LocalDate.of(2026, 1, 1)).endDate(LocalDate.of(2026, 12, 31))
+                .manager(lead).approvedAt(Instant.now()).build();
+    }
     private static ProjectEntity project(Laboratory lab, GroupEntity group) { return ProjectEntity.builder().lab(lab).group(group).title("Project").description("project").status(ProjectStatus.ONGOING).startDate(LocalDate.of(2026, 1, 1)).endDate(LocalDate.of(2026, 12, 31)).build(); }
     private static GroupMemberEntity member(GroupEntity group, User user) { return member(group, user, GroupRole.LEADER); }
     private static GroupMemberEntity member(GroupEntity group, User user, GroupRole role) { return GroupMemberEntity.builder().group(group).user(user).role(role).build(); }

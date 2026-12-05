@@ -4,8 +4,7 @@ import com.web.labportalbackend.auth.entity.Role;
 import com.web.labportalbackend.auth.entity.User;
 import com.web.labportalbackend.auth.repository.UserRepository;
 import com.web.labportalbackend.common.exception.ResourceNotFoundException;
-import com.web.labportalbackend.lab.entity.Laboratory;
-import com.web.labportalbackend.lab.repository.LaboratoryRepository;
+import com.web.labportalbackend.research.security.ProjectAccessService;
 import com.web.labportalbackend.research.dto.request.CreateResearchLogRequest;
 import com.web.labportalbackend.research.dto.response.ResearchLogResponse;
 import com.web.labportalbackend.research.entity.GroupEntity;
@@ -60,7 +59,7 @@ public class ResearchLogServiceImpl implements ResearchLogService {
     private final GroupMemberRepository groupMemberRepository;
     private final MilestoneRepository milestoneRepository;
     private final TaskRepository taskRepository;
-    private final LaboratoryRepository laboratoryRepository;
+    private final ProjectAccessService projectAccessService;
     private final UserRepository userRepository;
 
     @Override
@@ -293,8 +292,7 @@ public class ResearchLogServiceImpl implements ResearchLogService {
     }
 
     private AccessScope resolveAccessScope(User currentUser, ProjectEntity project) {
-        if (currentUser.hasRole("LAB_MANAGER")) {
-            assertManagerCanAccessProject(currentUser, project);
+        if (projectAccessService.canManage(currentUser, project)) {
             return new AccessScope(true, List.of(), List.of());
         }
         if (!currentUser.hasRole("STUDENT")) {
@@ -452,14 +450,6 @@ public class ResearchLogServiceImpl implements ResearchLogService {
                 .stream()
                 .findFirst()
                 .orElse(null);
-    }
-
-    private void assertManagerCanAccessProject(User currentUser, ProjectEntity project) {
-        Laboratory managedLab = laboratoryRepository.findFirstByManagerIdAndDeletedFalse(currentUser.getId())
-                .orElseThrow(() -> new AccessDeniedException("Lab manager is not assigned to any lab"));
-        if (project.getLab() == null || !managedLab.getId().equals(project.getLab().getId())) {
-            throw new AccessDeniedException("Cannot access logs from another lab");
-        }
     }
 
     private String normalizeEvidenceLink(String evidenceLink) {

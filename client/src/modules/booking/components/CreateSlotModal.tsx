@@ -10,17 +10,22 @@ interface CreateSlotModalProps {
   onClose: () => void;
 }
 
+/** A session may run overnight or over several days, but never longer than this (also enforced by the server). */
+const MAX_SLOT_DAYS = 7;
+
 interface FormState {
-  date: string;
+  startDate: string;
   startTime: string;
+  endDate: string;
   endTime: string;
   capacity: string;
   status: string;
 }
 
 const initialForm: FormState = {
-  date: '',
+  startDate: '',
   startTime: '',
+  endDate: '',
   endTime: '',
   capacity: '',
   status: 'AVAILABLE',
@@ -98,34 +103,41 @@ export function CreateSlotModal({ labId, isOpen, onClose }: CreateSlotModalProps
   const isSubmitting = createSlot.isPending;
   const capacity = Number(form.capacity);
   const validationError = useMemo(() => {
-    if (!form.date) {
-      return t('validation.required');
-    }
-    if (!form.startTime) {
-      return t('validation.required');
-    }
-    if (!form.endTime) {
+    if (!form.startDate || !form.startTime || !form.endDate || !form.endTime) {
       return t('validation.required');
     }
     if (!Number.isFinite(capacity) || capacity <= 0) {
       return t('booking.capacityPositive');
     }
 
-    const start = new Date(toLocalDateTime(form.date, form.startTime));
-    const end = new Date(toLocalDateTime(form.date, form.endTime));
-    if (start >= end) {
-      return t('validation.dateRange');
+    const start = new Date(toLocalDateTime(form.startDate, form.startTime));
+    const end = new Date(toLocalDateTime(form.endDate, form.endTime));
+    if (start <= new Date()) {
+      return t('booking.slotStartInFuture');
+    }
+    if (end <= start) {
+      return t('booking.slotEndAfterStart');
+    }
+    if (end.getTime() - start.getTime() > MAX_SLOT_DAYS * 86_400_000) {
+      return t('booking.slotTooLong', undefined, { days: MAX_SLOT_DAYS });
     }
 
     return '';
-  }, [capacity, form.date, form.endTime, form.startTime, t]);
+  }, [capacity, form.endDate, form.endTime, form.startDate, form.startTime, t]);
 
   if (!isOpen) {
     return null;
   }
 
   const updateField = (field: keyof FormState, value: string) => {
-    setForm((current) => ({ ...current, [field]: value }));
+    setForm((current) => {
+      const next = { ...current, [field]: value };
+      // The end date never precedes the start date: follow it when it is empty or would end up earlier.
+      if (field === 'startDate' && (!current.endDate || current.endDate < value)) {
+        next.endDate = value;
+      }
+      return next;
+    });
     setError('');
   };
 
@@ -149,8 +161,8 @@ export function CreateSlotModal({ labId, isOpen, onClose }: CreateSlotModalProps
     try {
       await createSlot.mutateAsync({
         labId,
-        startTime: toApiDateTime(form.date, form.startTime),
-        endTime: toApiDateTime(form.date, form.endTime),
+        startTime: toApiDateTime(form.startDate, form.startTime),
+        endTime: toApiDateTime(form.endDate, form.endTime),
         capacity,
         status: form.status,
       });
@@ -182,23 +194,39 @@ export function CreateSlotModal({ labId, isOpen, onClose }: CreateSlotModalProps
         title={t('booking.createSlot')}
       >
         <div className="space-y-4">
-          <div>
-            <label className="text-sm font-medium text-slate-700" htmlFor="slot-date">
-              {t('booking.date')}
-            </label>
-            <input
-              id="slot-date"
-              type="date"
-              lang={locale === 'en' ? 'en-US' : 'vi-VN'}
-              min={todayInputValue()}
-              className="mt-1 min-h-11 w-full rounded-md border border-slate-300 px-3 py-2 text-base outline-none transition focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10"
-              value={form.date}
-              onChange={(event) => updateField('date', event.target.value)}
-            />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="text-sm font-medium text-slate-700" htmlFor="slot-start-date">
+                {t('booking.startDate')}
+              </label>
+              <input
+                id="slot-start-date"
+                type="date"
+                lang={locale === 'en' ? 'en-US' : 'vi-VN'}
+                min={todayInputValue()}
+                className="mt-1 min-h-11 w-full rounded-md border border-slate-300 px-3 py-2 text-base outline-none transition focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10"
+                value={form.startDate}
+                onChange={(event) => updateField('startDate', event.target.value)}
+              />
+            </div>
+            <Time24HourSelect id="slot-start" label={t('booking.startTime')} value={form.startTime} onChange={(value) => updateField('startTime', value)} />
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <Time24HourSelect id="slot-start" label={t('booking.startTime')} value={form.startTime} onChange={(value) => updateField('startTime', value)} />
+            <div>
+              <label className="text-sm font-medium text-slate-700" htmlFor="slot-end-date">
+                {t('booking.endDate')}
+              </label>
+              <input
+                id="slot-end-date"
+                type="date"
+                lang={locale === 'en' ? 'en-US' : 'vi-VN'}
+                min={form.startDate || todayInputValue()}
+                className="mt-1 min-h-11 w-full rounded-md border border-slate-300 px-3 py-2 text-base outline-none transition focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10"
+                value={form.endDate}
+                onChange={(event) => updateField('endDate', event.target.value)}
+              />
+            </div>
             <Time24HourSelect id="slot-end" label={t('booking.endTime')} value={form.endTime} onChange={(value) => updateField('endTime', value)} />
           </div>
 

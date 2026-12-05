@@ -4,11 +4,12 @@ import { Camera, CircleCheck, ScanFace } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { queryKeys } from '../../../shared/api';
-import { Button, EmptyState, ErrorState, Modal, toast } from '../../../shared/components';
+import { Button, CameraStage, EmptyState, ErrorState, Modal, toast } from '../../../shared/components';
 import { translate, translateBackendMessage, useI18n } from '../../../shared/i18n';
 import type { Response } from '../../../shared/types';
 import { cameraErrorMessage, openCamera } from '../../../shared/utils';
 import { invalidateAttendanceQueries } from '../../booking/hooks';
+import { formatSlotRange } from '../../booking/utils';
 import {
   faceCheckin,
   getFaceCheckinCandidates,
@@ -92,6 +93,7 @@ export function ManagerFaceCheckinPanel({ onCompleted }: { onCompleted: (result:
   const [challenge, setChallenge] = useState<FaceChallenge | null>(null);
   const [instruction, setInstruction] = useState(() => t('face.centerFace'));
   const [localError, setLocalError] = useState('');
+  const [observed, setObserved] = useState<number | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const previousPositionRef = useRef<FacePosition | null>(null);
@@ -105,6 +107,8 @@ export function ManagerFaceCheckinPanel({ onCompleted }: { onCompleted: (result:
       endTime: candidate.endTime,
     }]),
   ).values()), [candidates.data]);
+
+  const selectedSlot = slots.find((slot) => String(slot.id) === slotId);
 
   const stopCamera = () => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -162,6 +166,7 @@ export function ManagerFaceCheckinPanel({ onCompleted }: { onCompleted: (result:
       const frames: CameraFrame[] = [];
       for (let index = 0; index < 6; index += 1) {
         setInstruction(`${t('face.managerObserving')} (${index + 1}/6)`);
+        setObserved(index + 1);
         await wait(400);
         frames.push(await captureFrame(video, undefined, 0.92));
       }
@@ -171,6 +176,7 @@ export function ManagerFaceCheckinPanel({ onCompleted }: { onCompleted: (result:
       setLocalError(errorMessage(error));
     } finally {
       capturingRef.current = false;
+      setObserved(null);
     }
   };
 
@@ -264,7 +270,7 @@ export function ManagerFaceCheckinPanel({ onCompleted }: { onCompleted: (result:
           {t('face.slot')}
           <select id="face-slot" className="mt-2 min-h-11 w-full rounded-md border border-slate-300 bg-white px-3 text-base text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-white" disabled={cameraActive} value={slotId} onChange={(event) => setSlotId(event.target.value)}>
             <option value="">{t('face.chooseSlotOption')}</option>
-            {slots.map((slot) => <option key={slot.id} value={slot.id}>{slot.labName} — {new Date(slot.startTime).toLocaleString(locale === 'en' ? 'en-US' : 'vi-VN')}–{new Date(slot.endTime).toLocaleTimeString(locale === 'en' ? 'en-US' : 'vi-VN')}</option>)}
+            {slots.map((slot) => <option key={slot.id} value={slot.id}>{slot.labName} — {formatSlotRange(slot.startTime, slot.endTime, locale)}</option>)}
           </select>
         </label>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -280,25 +286,39 @@ export function ManagerFaceCheckinPanel({ onCompleted }: { onCompleted: (result:
         closeOnEscape
         isOpen={cameraDialogOpen}
         onClose={closeCameraDialog}
-        size={completedBookingId ? 'lg' : '2xl'}
+        size={completedBookingId ? 'md' : 'xl'}
         title={completedBookingId ? t('face.managerResultTitle') : t('face.managerCameraTitle')}
       >
         {completedBookingId ? (
           <div className="flex flex-col items-center py-8 text-center" role="status">
-            <span className="flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-700"><CircleCheck aria-hidden="true" className="h-9 w-9" /></span>
-            <h3 className="mt-4 text-xl font-semibold text-slate-950 dark:text-white">{t('face.managerSuccessTitle')}</h3>
-            {recognizedStudentName ? <p className="mt-2 text-base font-semibold text-slate-800">{recognizedStudentName}</p> : null}
+            <span className="flex h-20 w-20 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 ring-8 ring-emerald-50 dark:bg-emerald-900/50 dark:text-emerald-300 dark:ring-emerald-950"><CircleCheck aria-hidden="true" className="h-10 w-10" /></span>
+            <h3 className="mt-5 text-xl font-semibold text-slate-950 dark:text-white">{t('face.managerSuccessTitle')}</h3>
+            {recognizedStudentName ? <p className="mt-2 text-lg font-semibold text-slate-800 dark:text-slate-100">{recognizedStudentName}</p> : null}
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{t('face.managerSuccessDetail')} #{completedBookingId}.</p>
             <Button className="mt-6" type="button" onClick={closeCameraDialog}>{t('common.close')}</Button>
           </div>
         ) : (
-          <div className="mx-auto w-full max-w-4xl">
-              <div className="relative aspect-[3/4] overflow-hidden rounded-md bg-slate-950 shadow-lg sm:aspect-video">
-                {cameraActive ? <video ref={videoRef} autoPlay muted playsInline className="h-full w-full -scale-x-100 object-cover" aria-label={t('face.managerCameraLabel')} onLoadedMetadata={() => setCameraReady(true)} /> : <div className="flex h-full items-center justify-center text-slate-400"><ScanFace aria-hidden="true" className="h-16 w-16" /></div>}
-                {cameraActive ? <div aria-hidden="true" className="pointer-events-none absolute inset-x-[18%] inset-y-8 rounded-full border-2 border-dashed border-white/90 shadow-[0_0_0_999px_rgba(15,23,42,0.28)] sm:inset-x-1/4 sm:inset-y-4" /> : null}
-                {cameraActive ? <p aria-live="assertive" className="absolute inset-x-3 bottom-3 rounded bg-slate-950/80 px-3 py-2 text-center text-sm font-semibold text-white">{instruction}</p> : null}
-                {localError ? <p className="absolute inset-x-3 top-3 rounded bg-red-700/90 px-3 py-2 text-center text-sm font-medium text-white" role="alert">{localError}</p> : null}
-              </div>
+          <div className="space-y-4">
+            {selectedSlot ? (
+              <p className="rounded-xl bg-slate-100 px-4 py-2.5 text-sm text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                <span className="font-semibold">{selectedSlot.labName}</span> · {formatSlotRange(selectedSlot.startTime, selectedSlot.endTime, locale)}
+              </p>
+            ) : null}
+            <CameraStage
+              active={cameraActive}
+              error={localError || undefined}
+              mirrored
+              placeholder={<><ScanFace aria-hidden="true" className="h-14 w-14" /><p className="text-sm">{t('common.loading')}</p></>}
+              progress={observed ? { current: observed, total: 6 } : null}
+              shape="oval"
+              status={instruction}
+              tone={checkin.isPending || observed !== null ? 'busy' : instruction === t('face.managerReady') ? 'ready' : 'guide'}
+            >
+              <video ref={videoRef} autoPlay controlsList="nodownload nofullscreen noremoteplayback" disablePictureInPicture muted playsInline aria-label={t('face.managerCameraLabel')} onLoadedMetadata={() => setCameraReady(true)} />
+            </CameraStage>
+            <div className="flex justify-end">
+              <Button disabled={checkin.isPending || observed !== null} onClick={closeCameraDialog} type="button" variant="secondary">{t('common.cancel')}</Button>
+            </div>
           </div>
         )}
       </Modal>

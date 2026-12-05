@@ -53,6 +53,7 @@ public class PenaltyServiceImpl implements PenaltyService {
     private final MembershipRepository membershipRepository;
     private final NotificationEmitter notificationEmitter;
     private final BookingOutboxService bookingOutboxService;
+    private final com.web.labportalbackend.lab.security.FacilityAccessService facilityAccessService;
     private final AtomicReference<BigDecimal> configuredAmount = new AtomicReference<>();
 
     @Value("${booking.penalty.default-amount:0}")
@@ -180,15 +181,10 @@ public class PenaltyServiceImpl implements PenaltyService {
     }
 
     private Laboratory assertManagerOwnsLab(User currentUser, Laboratory lab) {
-        if (!currentUser.hasRole("LAB_MANAGER")) {
-            throw new AccessDeniedException("Only lab managers can create penalties");
+        if (!facilityAccessService.canManageFacility(currentUser)) {
+            throw new AccessDeniedException("Only facility managers can create penalties");
         }
-        Laboratory managedLab = laboratoryRepository.findFirstByManagerIdAndDeletedFalse(currentUser.getId())
-                .orElseThrow(() -> new AccessDeniedException("Lab manager is not assigned to any lab"));
-        if (!managedLab.getId().equals(lab.getId())) {
-            throw new AccessDeniedException("Cannot create penalties for another lab");
-        }
-        return managedLab;
+        return lab;
     }
 
     private User getCurrentUser() {

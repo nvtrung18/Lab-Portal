@@ -37,6 +37,7 @@ import com.web.labportalbackend.common.enums.TimeSlotStatus;
 import com.web.labportalbackend.lab.entity.Laboratory;
 import com.web.labportalbackend.lab.repository.LaboratoryRepository;
 import com.web.labportalbackend.lab.repository.MembershipRepository;
+import com.web.labportalbackend.lab.security.FacilityAccessService;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -58,13 +59,14 @@ class AiLabCapabilityPermissionAdapterTest {
     @Mock TimeSlotRepository timeSlotRepository;
     @Mock BookingRepository bookingRepository;
     @Mock SystemConfigService systemConfigService;
+    @Mock FacilityAccessService facilityAccessService;
 
     private AiLabCapabilityPermissionAdapter adapter;
 
     @BeforeEach
     void setUp() {
         adapter = new AiLabCapabilityPermissionAdapter(laboratoryRepository, membershipRepository,
-                timeSlotRepository, bookingRepository, systemConfigService,
+                timeSlotRepository, bookingRepository, systemConfigService, facilityAccessService,
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
@@ -83,7 +85,7 @@ class AiLabCapabilityPermissionAdapterTest {
     }
 
     @Test
-    void slotReadRequiresCurrentMembershipOrExactManagedLabWithoutAdminBypass() {
+    void slotReadRequiresCurrentMembershipOrExactManagedLabOrFacilityAccess() {
         Laboratory lab = lab(10L, LabStatus.AVAILABLE);
         TimeSlot slot = slot(20L, lab, NOW.plusSeconds(3600));
         when(timeSlotRepository.findActiveById(20L)).thenReturn(Optional.of(slot));
@@ -100,13 +102,40 @@ class AiLabCapabilityPermissionAdapterTest {
                 AiCapability.LAB_SLOT_READ, AiResourceType.TIME_SLOT, 20L, AiRequestedAction.READ), AiAssistantSystemRole.LAB_MANAGER).allowed());
         assertTrue(adapter.evaluate(user(7L, "STUDENT", "LAB_MANAGER"), request(
                 AiCapability.LAB_SLOT_READ, AiResourceType.TIME_SLOT, 20L, AiRequestedAction.READ), AiAssistantSystemRole.LAB_MANAGER).allowed());
+        // The admin tier has no facility access unless the facility rule grants it.
         assertDenied(adapter.evaluate(user(1L, "ADMIN"), request(
                 AiCapability.LAB_SLOT_READ, AiResourceType.TIME_SLOT, 20L,
-                AiRequestedAction.READ), AiAssistantSystemRole.ADMIN), ROLE_NOT_ALLOWED);
+                AiRequestedAction.READ), AiAssistantSystemRole.ADMIN), NOT_MANAGED_LAB);
     }
 
     @Test
-    void availableSlotListRequiresMembershipOrExactManagedLabWithoutAdminBypass() {
+    void facilityStaffAndTheAdminTierManageTheLabWithoutALegacyManagerLink() {
+        Laboratory lab = lab(10L, LabStatus.AVAILABLE);
+        when(laboratoryRepository.findById(10L)).thenReturn(Optional.of(lab));
+        User facility = user(5L, "STUDENT", "FACILITY_MANAGER");
+        User admin = user(1L, "STUDENT", "ADMIN");
+        User plainMember = user(7L, "STUDENT");
+        when(facilityAccessService.canManageFacility(facility)).thenReturn(true);
+        when(facilityAccessService.canManageFacility(admin)).thenReturn(true);
+
+        for (AiCapability capability : List.of(AiCapability.LAB_AVAILABLE_SLOTS_READ,
+                AiCapability.LAB_MANAGED_SUMMARY)) {
+            assertTrue(adapter.evaluate(facility, request(capability, AiResourceType.LABORATORY, 10L,
+                    AiRequestedAction.READ), AiAssistantSystemRole.FACILITY_MANAGER).allowed());
+            assertTrue(adapter.evaluate(admin, request(capability, AiResourceType.LABORATORY, 10L,
+                    AiRequestedAction.READ), AiAssistantSystemRole.ADMIN).allowed());
+        }
+        assertTrue(adapter.evaluate(facility, request(AiCapability.LAB_SHIFT_CREATE_DRAFT,
+                AiResourceType.LABORATORY, 10L, AiRequestedAction.DRAFT), AiAssistantSystemRole.FACILITY_MANAGER).allowed());
+        // Holding only the base role never manages the lab, even if the caller claims a manager role.
+        assertDenied(adapter.evaluate(plainMember, request(AiCapability.LAB_MANAGED_SUMMARY,
+                AiResourceType.LABORATORY, 10L, AiRequestedAction.READ), AiAssistantSystemRole.FACILITY_MANAGER),
+                NOT_MANAGED_LAB);
+        verify(laboratoryRepository, never()).existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(10L, 5L);
+    }
+
+    @Test
+    void availableSlotListRequiresMembershipOrExactManagedLabOrFacilityAccess() {
         Laboratory lab = lab(10L, LabStatus.AVAILABLE);
         when(laboratoryRepository.findById(10L)).thenReturn(Optional.of(lab));
         when(membershipRepository.existsByUserIdAndLaboratoryIdAndActiveTrueAndDeletedFalse(7L, 10L))
@@ -122,7 +151,7 @@ class AiLabCapabilityPermissionAdapterTest {
                 AiRequestedAction.READ), AiAssistantSystemRole.LAB_MANAGER).allowed());
         assertDenied(adapter.evaluate(user(1L, "ADMIN"), request(
                 AiCapability.LAB_AVAILABLE_SLOTS_READ, AiResourceType.LABORATORY, 10L,
-                AiRequestedAction.READ), AiAssistantSystemRole.ADMIN), ROLE_NOT_ALLOWED);
+                AiRequestedAction.READ), AiAssistantSystemRole.ADMIN), NOT_MANAGED_LAB);
     }
 
     @Test
@@ -337,7 +366,7 @@ class AiLabCapabilityPermissionAdapterTest {
                 bookingRepository, systemConfigService);
         assertDenied(adapter.evaluate(user(1L, "ADMIN"), request(
                 AiCapability.LAB_SLOT_READ, AiResourceType.TIME_SLOT, 20L,
-                AiRequestedAction.READ), AiAssistantSystemRole.ADMIN), ROLE_NOT_ALLOWED);
+                AiRequestedAction.READ), AiAssistantSystemRole.ADMIN), NOT_MANAGED_LAB);
         verifyNoInteractions(membershipRepository, laboratoryRepository, bookingRepository, systemConfigService);
     }
 

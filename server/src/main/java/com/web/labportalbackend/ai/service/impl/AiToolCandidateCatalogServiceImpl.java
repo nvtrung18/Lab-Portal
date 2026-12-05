@@ -162,8 +162,9 @@ public class AiToolCandidateCatalogServiceImpl implements AiToolCandidateCatalog
             if (!actor.systemRoles().contains(role)) continue;
             AiCurrentActor scopedActor = new AiCurrentActor(actor.id(), role, actor.systemRoles());
             result.addAll(switch (role) {
-                case ADMIN -> adminCandidates();
+                case ADMIN -> concat(adminCandidates(), facilityStaffCandidates());
                 case LAB_MANAGER -> appendResearch(managerCandidates(actor.id()), scopedActor);
+                case FACILITY_MANAGER -> facilityStaffCandidates();
                 case STUDENT -> appendResearch(studentCandidates(actor.id()), scopedActor);
             });
         }
@@ -177,9 +178,25 @@ public class AiToolCandidateCatalogServiceImpl implements AiToolCandidateCatalog
                 candidate(AiCapability.ADMIN_CONFIG_DRAFT, "Draft a system configuration proposal without applying it", null));
     }
 
+    private static List<AiToolCandidate> concat(List<AiToolCandidate> first, List<AiToolCandidate> second) {
+        List<AiToolCandidate> result = new ArrayList<>(first);
+        result.addAll(second);
+        return List.copyOf(result);
+    }
+
+    /** Legacy lab manager: only the laboratory they are assigned to. */
     private List<AiToolCandidate> managerCandidates(Long actorId) {
+        return managedLabCandidates(laboratoryRepository.findAiCandidateLabsForManager(actorId, PageRequest.of(0, 10)));
+    }
+
+    /** Facility staff and the admin tier work on the single laboratory. */
+    private List<AiToolCandidate> facilityStaffCandidates() {
+        return managedLabCandidates(laboratoryRepository.findAiCandidateLabsForFacilityStaff(PageRequest.of(0, 10)));
+    }
+
+    private List<AiToolCandidate> managedLabCandidates(List<AiLabContext.Laboratory> labs) {
         List<AiToolCandidate> result = new ArrayList<>();
-        for (var lab : laboratoryRepository.findAiCandidateLabsForManager(actorId, PageRequest.of(0, 10))) {
+        for (var lab : labs) {
         String labLabel = safeLabel(lab.name(), lab.id());
         result.addAll(List.of(
                 candidate(AiCapability.LAB_AVAILABLE_SLOTS_READ,
@@ -252,7 +269,10 @@ public class AiToolCandidateCatalogServiceImpl implements AiToolCandidateCatalog
         groupRepository.findAiToolCandidateGroups(actor.id(), role, page).forEach(group -> {
             result.add(candidate(AiCapability.RESEARCH_GROUP_SUMMARY,
                     "Summarize authorized research group " + safeLabel(group.label(), group.id()), group.id()));
-            if (actor.systemRoles().equals(Set.of(AiAssistantSystemRole.STUDENT))) {
+            // Members propose tasks; roles that decide or oversee projects do not.
+            if (actor.systemRoles().contains(AiAssistantSystemRole.STUDENT)
+                    && !actor.systemRoles().contains(AiAssistantSystemRole.ADMIN)
+                    && !actor.systemRoles().contains(AiAssistantSystemRole.LAB_MANAGER)) {
                 result.add(candidate(AiCapability.RESEARCH_TASK_PROPOSAL_DRAFT,
                         "Draft a task proposal for research group " + safeLabel(group.label(), group.id()),
                         group.id(), group.projectId()));

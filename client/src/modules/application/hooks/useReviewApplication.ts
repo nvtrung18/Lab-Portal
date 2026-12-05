@@ -9,20 +9,18 @@ import { reviewApplication, type ApplicationStatus } from '../api';
 interface ReviewApplicationVariables {
   appId: number;
   status: Extract<ApplicationStatus, 'APPROVED' | 'REJECTED'>;
+  rejectionReason?: string;
 }
 
-export function useReviewApplication(labId?: number | null) {
+export function useReviewApplication() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ appId, status }: ReviewApplicationVariables) =>
-      reviewApplication(appId, status),
+    mutationFn: ({ appId, status, rejectionReason }: ReviewApplicationVariables) =>
+      reviewApplication(appId, status, rejectionReason),
     onSuccess: (application) => {
       toast.success(translate('application.toast.reviewed'));
-      if (labId) {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.applications.manager(labId) });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.labs.members(labId) });
-      }
+      void queryClient.invalidateQueries({ queryKey: queryKeys.applications.all });
       void queryClient.invalidateQueries({ queryKey: queryKeys.applications.user(application.userId) });
       void queryClient.invalidateQueries({ queryKey: USER_ME_QUERY_KEY });
     },

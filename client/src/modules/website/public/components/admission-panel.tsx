@@ -39,7 +39,7 @@ export function AdmissionPanel({ user, signedIn, checking, failed, onRefresh }: 
   return <>
     <section className="section soft-section admission-panel" id="lab-admission">
       <div className="container">
-        <h2>{label('Đăng ký tham gia lab', 'Apply to join the lab')}</h2>
+        <h2>{label('Đăng ký tham gia dự án', 'Apply to join a project')}</h2>
         {!signedIn ? <>
           <p>{label('Đăng nhập để nộp CV. Bạn sẽ vào khu vực nội bộ sau khi hồ sơ được duyệt.',
             'Sign in to submit your CV. Internal access becomes available after approval.')}</p>
@@ -62,19 +62,21 @@ export function AdmissionPanel({ user, signedIn, checking, failed, onRefresh }: 
           </p>}
           {pending && applications.data?.length ? <ul className="admission-status-list">
             {applications.data.map(application => <li key={application.id}>
-              <strong>{application.labName}</strong>
+              <strong>{application.projectTitle}</strong>
               <span>{application.status === 'PENDING' ? label('Đang chờ duyệt', 'Awaiting approval')
                 : application.status === 'REVIEWING' ? label('Đang xét duyệt', 'Under review')
                 : application.status === 'APPROVED' ? label('Hồ sơ đã được duyệt', 'Application approved')
                   : application.status === 'REJECTED' ? label('Hồ sơ không được duyệt', 'Application rejected')
                     : application.status}</span>
+              {application.status === 'REJECTED' && application.rejectionReason
+                ? <span>{label('Lý do', 'Reason')}: {application.rejectionReason}</span> : null}
             </li>)}
           </ul> : null}
         </>}
       </div>
     </section>
     {open && pending && createPortal(<div className="app-shell">
-      <Modal title={label('Nộp CV tham gia lĩnh vực nghiên cứu', 'Apply to join a research area')} size="full" onClose={() => setOpen(false)}>
+      <Modal title={label('Nộp CV tham gia dự án', 'Apply to join a project')} size="full" onClose={() => setOpen(false)}>
         <LabList />
       </Modal>
     </div>, document.body)}

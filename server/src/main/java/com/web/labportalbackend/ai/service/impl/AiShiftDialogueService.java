@@ -74,17 +74,20 @@ public class AiShiftDialogueService {
         }
         // Re-read defaults through the same actor-scoped projection used by the authorized context.
         var actor = actors.requireCurrentActor();
-        if (!actor.systemRoles().contains(AiAssistantSystemRole.LAB_MANAGER)
-                || !labs.existsAiContextManagedLab(actor.id(), labId, AiAssistantSystemRole.LAB_MANAGER.name())) {
+        AiAssistantSystemRole managerRole = AiAssistantSystemRole.labManagerRole(actor.systemRoles())
+                .orElseThrow(() -> new AccessDeniedException("Lab is outside the manager's scope"));
+        if (!labs.existsAiContextManagedLab(actor.id(), labId, managerRole.name())) {
             throw new AccessDeniedException("Lab is outside the manager's scope");
         }
-        var lab = labs.findAiContextLaboratory(actor.id(), labId, AiAssistantSystemRole.LAB_MANAGER.name())
+        var lab = labs.findAiContextLaboratory(actor.id(), labId, managerRole.name())
                 .orElseThrow(() -> new AccessDeniedException("Lab is outside the manager's scope"));
         boolean continuing = "CONTINUE".equals(patch.mode()) && previous != null && labId.equals(previous.labId());
         // The selected candidate has already passed authorization; an explicitly different
         // Lab name still requires clarification before a preview can be confirmed.
-        boolean multipleLabs = !continuing && labs.findAiCandidateLabsForManager(actor.id(),
-                org.springframework.data.domain.PageRequest.of(0, 2)).size() > 1;
+        var twoLabs = org.springframework.data.domain.PageRequest.of(0, 2);
+        boolean multipleLabs = !continuing && (managerRole == AiAssistantSystemRole.LAB_MANAGER
+                ? labs.findAiCandidateLabsForManager(actor.id(), twoLabs)
+                : labs.findAiCandidateLabsForFacilityStaff(twoLabs)).size() > 1;
         boolean labConfirmed = patch.requestedLabName() == null
                 ? continuing ? previous.labConfirmed() : !multipleLabs
                 : normalizedName(lab.name()).equals(normalizedName(patch.requestedLabName()));
@@ -147,7 +150,7 @@ public class AiShiftDialogueService {
         var state = new AiShiftDialogueState(labId, date, start, end, capacity, zone, null, labConfirmed,
                 capacitySource, zoneSource);
         if (!labConfirmed) {
-            return new Resolution(state, "Tôi chưa xác định chắc Lab bạn yêu cầu. Bạn hãy nhập tên đầy đủ của Lab được cấp quyền: "
+            return new Resolution(state, "Tôi chưa xác định chắc phòng thí nghiệm bạn yêu cầu. Bạn hãy nhập tên đầy đủ của phòng thí nghiệm được cấp quyền: "
                     + lab.name() + ".", null);
         }
         if (!missing.isEmpty()) {

@@ -35,6 +35,7 @@ public class FaceCheckinWriter {
     private final CheckinWindowPolicy checkinWindowPolicy;
     private final NotificationEmitter notificationEmitter;
     private final BookingOutboxService bookingOutboxService;
+    private final com.web.labportalbackend.lab.security.FacilityAccessService facilityAccessService;
 
     @Transactional
     public Instant complete(Long studentId, Long managerId, Long bookingId,
@@ -113,9 +114,9 @@ public class FaceCheckinWriter {
     }
 
     private void requireManagedLab(Booking booking, Long managerId) {
-        if (booking.getLab() == null || booking.getLab().getManager() == null
-                || !managerId.equals(booking.getLab().getManager().getId())) {
-            throw new AccessDeniedException("Booking does not belong to a laboratory managed by this user");
+        User manager = userRepository.findById(managerId).orElse(null);
+        if (booking.getLab() == null || !facilityAccessService.canManageFacility(manager)) {
+            throw new AccessDeniedException("Only a facility manager may confirm this booking");
         }
     }
 

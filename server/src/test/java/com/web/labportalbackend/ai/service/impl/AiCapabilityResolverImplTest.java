@@ -503,6 +503,32 @@ class AiCapabilityResolverImplTest {
                 AiAssistantSystemRole.LAB_MANAGER);
     }
 
+    /** Lab-domain capabilities the admin tier and facility staff may reach (the adapter decides the resource). */
+    static final java.util.Set<AiCapability> FACILITY_STAFF_LAB_CAPABILITIES = java.util.Set.of(
+            AiCapability.LAB_POLICY_READ, AiCapability.LAB_SLOT_READ, AiCapability.LAB_AVAILABLE_SLOTS_READ,
+            AiCapability.LAB_MANAGED_SUMMARY, AiCapability.LAB_SHIFT_CREATE_DRAFT);
+
+    @ParameterizedTest(name = "facility manager and admin reach {0} through their own role")
+    @MethodSource("facilityStaffLabCapabilities")
+    void facilityStaffAndAdminAreEvaluatedUnderTheirOwnRoleForLabCapabilities(AiCapability capability) {
+        for (AiAssistantSystemRole role : List.of(AiAssistantSystemRole.FACILITY_MANAGER, AiAssistantSystemRole.ADMIN)) {
+            User actor = activeUser(7L, "staff", role.name());
+            authenticate(actor);
+            stubAvailable(AiAssistantKey.LAB_ASSISTANT, AiAssistantDomain.LAB, role);
+            AiCapabilityRequest request = requestFor(capability);
+            when(labAdapter.evaluate(actor, request, role)).thenReturn(allowedEvaluation(capability));
+
+            AiCapabilityDecision decision = resolver.resolve(request);
+
+            assertAllowedWithRole(decision, role);
+        }
+    }
+
+    static Stream<AiCapability> facilityStaffLabCapabilities() {
+        return FACILITY_STAFF_LAB_CAPABILITIES.stream()
+                .filter(capability -> capability != AiCapability.LAB_POLICY_READ);
+    }
+
     @Test
     void pureAdminIsAllowedOnlyForTheExplicitLabPolicyException() {
         User actor = activeUser(7L, "admin", "ADMIN");
@@ -520,7 +546,7 @@ class AiCapabilityResolverImplTest {
     static Stream<AiCapability> adminProhibitedLabAndResearchCapabilities() {
         return Stream.of(AiCapability.values())
                 .filter(capability -> capability.domain() != AiAssistantDomain.ADMIN)
-                .filter(capability -> capability != AiCapability.LAB_POLICY_READ);
+                .filter(capability -> !FACILITY_STAFF_LAB_CAPABILITIES.contains(capability));
     }
 
     @ParameterizedTest(name = "pure Admin is denied for {0}")

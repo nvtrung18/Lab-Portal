@@ -26,11 +26,11 @@ export interface AdminDashboardStats {
     managers: number;
     unassignedManagers: number;
   };
-  labs: {
+  projects: {
     total: number;
-    active: number;
-    inactive: number;
-    withoutManager: number;
+    approved: number;
+    pendingApproval: number;
+    rejected: number;
   };
   operations: {
     pendingApplications: number;
@@ -46,6 +46,22 @@ export interface AdminDashboardStats {
     submittedProducts: number;
     averageEvaluationScore: number | null;
   };
+}
+
+export type CustomPolicySection =
+  | 'account' | 'lab' | 'booking' | 'upload' | 'research' | 'ai' | 'face' | 'qrFallback' | 'retention' | 'operational';
+export type CustomPolicyType = 'NUMBER' | 'BOOLEAN' | 'TEXT';
+
+/** Chính sách do admin thêm. Backend chỉ lưu và trả lại, chưa áp dụng ở đâu. */
+export interface CustomPolicy {
+  id: string;
+  section: CustomPolicySection;
+  name: string;
+  valueType: CustomPolicyType;
+  /** Giá trị dạng chuỗi; số hợp lệ cho NUMBER, "true"/"false" cho BOOLEAN. */
+  value: string;
+  unit?: string | null;
+  description?: string | null;
 }
 
 export interface SystemConfig {
@@ -106,6 +122,8 @@ export interface SystemConfig {
     maxPageSize: number;
     includeFailureReasonCodes: boolean;
   };
+  /** Thiếu khi đọc từ server cũ; luôn coi là danh sách rỗng. */
+  customPolicies?: CustomPolicy[];
 }
 
 export async function getAdminDashboardStats(): Promise<AdminDashboardStats> {

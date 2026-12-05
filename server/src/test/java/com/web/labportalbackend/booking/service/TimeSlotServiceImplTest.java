@@ -58,7 +58,8 @@ class TimeSlotServiceImplTest {
         BookingOutboxService bookingOutboxService = mock(BookingOutboxService.class);
         TimeSlotServiceImpl service = new TimeSlotServiceImpl(slotRepository, labRepository,
                 membershipRepository, userRepository, bookingRepository, cleaningService, bookingOutboxService,
-                mock(SystemConfigService.class), auditLogService, notificationEmitter);
+                mock(SystemConfigService.class), auditLogService, notificationEmitter,
+                com.web.labportalbackend.lab.security.TestFacilityAccess.service());
 
         User manager = mock(User.class);
         when(manager.getId()).thenReturn(3L);
@@ -119,7 +120,8 @@ class TimeSlotServiceImplTest {
         TimeSlotServiceImpl service = new TimeSlotServiceImpl(slotRepository, labRepository,
                 membershipRepository, userRepository, bookingRepository, mock(CleaningService.class),
                 mock(BookingOutboxService.class),
-                mock(SystemConfigService.class), mock(AuditLogService.class), mock(NotificationEmitter.class));
+                mock(SystemConfigService.class), mock(AuditLogService.class), mock(NotificationEmitter.class),
+                com.web.labportalbackend.lab.security.TestFacilityAccess.service());
 
         User manager = mock(User.class);
         when(manager.getId()).thenReturn(3L);
@@ -155,7 +157,8 @@ class TimeSlotServiceImplTest {
         TimeSlotServiceImpl service = new TimeSlotServiceImpl(slotRepository, labRepository,
                 membershipRepository, userRepository, bookingRepository, mock(CleaningService.class),
                 mock(BookingOutboxService.class),
-                systemConfigService, mock(AuditLogService.class), mock(NotificationEmitter.class));
+                systemConfigService, mock(AuditLogService.class), mock(NotificationEmitter.class),
+                com.web.labportalbackend.lab.security.TestFacilityAccess.service());
 
         User manager = mock(User.class);
         when(manager.getId()).thenReturn(3L);
@@ -208,7 +211,8 @@ class TimeSlotServiceImplTest {
         TimeSlotServiceImpl service = new TimeSlotServiceImpl(slotRepository, labRepository,
                 membershipRepository, userRepository, bookingRepository, mock(CleaningService.class),
                 mock(BookingOutboxService.class),
-                mock(SystemConfigService.class), mock(AuditLogService.class), mock(NotificationEmitter.class));
+                mock(SystemConfigService.class), mock(AuditLogService.class), mock(NotificationEmitter.class),
+                com.web.labportalbackend.lab.security.TestFacilityAccess.service());
 
         User manager = mock(User.class);
         when(manager.getId()).thenReturn(3L);
@@ -254,7 +258,8 @@ class TimeSlotServiceImplTest {
         TimeSlotServiceImpl service = new TimeSlotServiceImpl(slotRepository, labRepository,
                 membershipRepository, userRepository, mock(BookingRepository.class), mock(CleaningService.class),
                 mock(BookingOutboxService.class),
-                mock(SystemConfigService.class), mock(AuditLogService.class), mock(NotificationEmitter.class));
+                mock(SystemConfigService.class), mock(AuditLogService.class), mock(NotificationEmitter.class),
+                com.web.labportalbackend.lab.security.TestFacilityAccess.service());
 
         User student = mock(User.class);
         when(student.hasRole("LAB_MANAGER")).thenReturn(false);
@@ -279,7 +284,8 @@ class TimeSlotServiceImplTest {
         TimeSlotServiceImpl service = new TimeSlotServiceImpl(slotRepository, labRepository,
                 membershipRepository, userRepository, mock(BookingRepository.class), mock(CleaningService.class),
                 mock(BookingOutboxService.class),
-                mock(SystemConfigService.class), mock(AuditLogService.class), mock(NotificationEmitter.class));
+                mock(SystemConfigService.class), mock(AuditLogService.class), mock(NotificationEmitter.class),
+                com.web.labportalbackend.lab.security.TestFacilityAccess.service());
 
         User manager = mock(User.class);
         when(manager.getId()).thenReturn(3L);
@@ -287,8 +293,8 @@ class TimeSlotServiceImplTest {
         Laboratory lab = new Laboratory();
         lab.setId(5L);
         lab.setStatus(com.web.labportalbackend.common.enums.LabStatus.AVAILABLE);
-        Instant start = Instant.parse("2026-09-09T07:45:00Z");
-        Instant end = Instant.parse("2026-09-09T08:00:00Z");
+        Instant start = Instant.now().plusSeconds(86_400);
+        Instant end = start.plusSeconds(900);
         com.web.labportalbackend.booking.dto.request.CreateTimeSlotRequest request =
                 com.web.labportalbackend.booking.dto.request.CreateTimeSlotRequest.builder()
                         .labId(5L)
@@ -319,5 +325,91 @@ class TimeSlotServiceImplTest {
                         && statuses.contains(TimeSlotStatus.CLOSED)
                         && statuses.contains(TimeSlotStatus.INACTIVE)
                         && statuses.contains(TimeSlotStatus.ARCHIVED)));
+    }
+
+    /** Service wired so that the only thing under test is the validation of start and end. */
+    private TimeSlotServiceImpl serviceForCreateValidation(TimeSlotRepository slotRepository) {
+        LaboratoryRepository labRepository = mock(LaboratoryRepository.class);
+        UserRepository userRepository = mock(UserRepository.class);
+        User manager = mock(User.class);
+        when(manager.getId()).thenReturn(3L);
+        when(manager.hasRole("LAB_MANAGER")).thenReturn(true);
+        Laboratory lab = new Laboratory();
+        lab.setId(5L);
+        lab.setStatus(com.web.labportalbackend.common.enums.LabStatus.AVAILABLE);
+        lab.setManager(manager);
+        when(userRepository.findByUsername("manager")).thenReturn(Optional.of(manager));
+        when(labRepository.findById(5L)).thenReturn(Optional.of(lab));
+        when(slotRepository.findOverlappingSlots(anyLong(), any(), any(), anyList())).thenReturn(List.of());
+        when(slotRepository.save(any(TimeSlot.class))).thenAnswer(invocation -> {
+            TimeSlot saved = invocation.getArgument(0);
+            saved.setId(12L);
+            return saved;
+        });
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken("manager", "n/a", List.of()));
+        return new TimeSlotServiceImpl(slotRepository, labRepository, mock(MembershipRepository.class),
+                userRepository, mock(BookingRepository.class), mock(CleaningService.class),
+                mock(BookingOutboxService.class), mock(SystemConfigService.class), mock(AuditLogService.class),
+                mock(NotificationEmitter.class), com.web.labportalbackend.lab.security.TestFacilityAccess.service());
+    }
+
+    private static com.web.labportalbackend.booking.dto.request.CreateTimeSlotRequest slotRequest(
+            Instant start, Instant end) {
+        return com.web.labportalbackend.booking.dto.request.CreateTimeSlotRequest.builder()
+                .labId(5L).startTime(start).endTime(end).capacity(10).status(TimeSlotStatus.AVAILABLE).build();
+    }
+
+    @Test
+    void createSlot_allowsAnOvernightSlotThatEndsOnTheNextDay() {
+        TimeSlotRepository slotRepository = mock(TimeSlotRepository.class);
+        TimeSlotServiceImpl service = serviceForCreateValidation(slotRepository);
+        Instant start = Instant.now().plusSeconds(3_600);
+
+        var result = service.createSlot(slotRequest(start, start.plusSeconds(8 * 3_600)));
+
+        assertEquals(12L, result.getId());
+    }
+
+    @Test
+    void createSlot_rejectsAnEndThatIsNotAfterTheStart() {
+        TimeSlotRepository slotRepository = mock(TimeSlotRepository.class);
+        TimeSlotServiceImpl service = serviceForCreateValidation(slotRepository);
+        Instant start = Instant.now().plusSeconds(3_600);
+
+        var equal = assertThrows(IllegalArgumentException.class, () -> service.createSlot(slotRequest(start, start)));
+        var before = assertThrows(IllegalArgumentException.class,
+                () -> service.createSlot(slotRequest(start, start.minusSeconds(60))));
+
+        assertEquals("Thời điểm kết thúc phải sau thời điểm bắt đầu.", equal.getMessage());
+        assertEquals("Thời điểm kết thúc phải sau thời điểm bắt đầu.", before.getMessage());
+        verify(slotRepository, never()).save(any());
+    }
+
+    @Test
+    void createSlot_rejectsAStartInThePast() {
+        TimeSlotRepository slotRepository = mock(TimeSlotRepository.class);
+        TimeSlotServiceImpl service = serviceForCreateValidation(slotRepository);
+        Instant start = Instant.now().minusSeconds(60);
+
+        var error = assertThrows(IllegalArgumentException.class,
+                () -> service.createSlot(slotRequest(start, start.plusSeconds(3_600))));
+
+        assertEquals("Thời điểm bắt đầu phải ở trong tương lai.", error.getMessage());
+        verify(slotRepository, never()).save(any());
+    }
+
+    @Test
+    void createSlot_limitsTheLengthToSevenDays() {
+        TimeSlotRepository slotRepository = mock(TimeSlotRepository.class);
+        TimeSlotServiceImpl service = serviceForCreateValidation(slotRepository);
+        Instant start = Instant.now().plusSeconds(3_600);
+
+        var accepted = service.createSlot(slotRequest(start, start.plusSeconds(7 * 86_400L)));
+        var error = assertThrows(IllegalArgumentException.class,
+                () -> service.createSlot(slotRequest(start, start.plusSeconds(7 * 86_400L + 1))));
+
+        assertEquals(12L, accepted.getId());
+        assertEquals("Ca sử dụng dài tối đa 7 ngày.", error.getMessage());
     }
 }

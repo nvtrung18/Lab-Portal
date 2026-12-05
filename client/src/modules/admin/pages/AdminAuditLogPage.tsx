@@ -1,6 +1,10 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
-import { Button, EmptyState, ErrorState, LoadingState } from '../../../shared/components';
+import { ScrollText } from 'lucide-react';
+
+import { Button, EmptyState, ErrorState, LoadingState, PageHeader } from '../../../shared/components';
+import { roleLabelKey } from '../../../shared/auth/permissions';
 import { useI18n } from '../../../shared/i18n';
 import { useAdminAuditLogs } from '../hooks';
 import type { AuditLogFilters } from '../api';
@@ -30,6 +34,40 @@ const actionLabelKeys: Record<string, string> = {
   CREATE_RESEARCH_GROUP: 'audit.action.createResearchGroup',
   UPDATE_RESEARCH_GROUP: 'audit.action.updateResearchGroup',
   EVALUATE_STUDENT: 'audit.action.evaluateStudent',
+  GRANT_ADMIN: 'audit.action.grantAdmin',
+  REVOKE_ADMIN: 'audit.action.revokeAdmin',
+  ASSIGN_LAB_HEAD: 'audit.action.assignLabHead',
+  ASSIGN_PROJECT_APPROVER: 'audit.action.assignProjectApprover',
+  ASSIGN_FACILITY_MANAGER: 'audit.action.assignFacilityManager',
+  REMOVE_FACILITY_MANAGER: 'audit.action.removeFacilityManager',
+  GRANT_PROJECT_LEAD: 'audit.action.grantProjectLead',
+  REVOKE_PROJECT_LEAD: 'audit.action.revokeProjectLead',
+  SUBMIT_PROJECT: 'audit.action.submitProject',
+  APPROVE_PROJECT: 'audit.action.approveProject',
+  REJECT_PROJECT: 'audit.action.rejectProject',
+  TRANSFER_PROJECT_LEAD: 'audit.action.transferProjectLead',
+  SET_PROJECT_SECRETARY: 'audit.action.setProjectSecretary',
+  ASSIGN_PROJECT_MEMBER: 'audit.action.assignProjectMember',
+  REMOVE_PROJECT_MEMBER: 'audit.action.removeProjectMember',
+  SAVE_WEBSITE_DRAFT: 'audit.action.saveWebsiteDraft',
+  PUBLISH_WEBSITE: 'audit.action.publishWebsite',
+  CREATE_RESEARCH_TASK: 'audit.action.createResearchTask',
+  CREATE_TASK_PROPOSAL: 'audit.action.createTaskProposal',
+  REVIEW_TASK_PROPOSAL: 'audit.action.reviewTaskProposal',
+  UPDATE_RESEARCH_TASK: 'audit.action.updateResearchTask',
+  UPDATE_RESEARCH_TASK_STATUS: 'audit.action.updateResearchTaskStatus',
+  AI_ASSISTANT_REQUEST: 'audit.action.aiAssistantRequest',
+  AI_TOOL_OUTCOME: 'audit.action.aiToolOutcome',
+  AI_RAG_INGEST: 'audit.action.aiRagIngest',
+  AI_RAG_REINDEX: 'audit.action.aiRagReindex',
+  AI_RAG_REVOKE: 'audit.action.aiRagRevoke',
+  FACE_CONSENT_CHANGED: 'audit.action.faceConsentChanged',
+  FACE_PROFILE_CHANGED: 'audit.action.faceProfileChanged',
+  QR_FALLBACK_CHECKIN: 'audit.action.qrFallbackCheckin',
+  MANUAL_CHECKIN: 'audit.action.manualCheckin',
+  UPDATE_LAB_CHECKIN_POLICY: 'audit.action.updateLabCheckinPolicy',
+  STUDENT_SELF_CHECKIN: 'audit.action.studentSelfCheckin',
+  COMPLETE_LAB_SESSION: 'audit.action.completeLabSession',
 };
 
 const moduleLabelKeys: Record<string, string> = {
@@ -43,6 +81,8 @@ const moduleLabelKeys: Record<string, string> = {
   REPORT: 'audit.module.report',
   PRODUCT: 'audit.module.product',
   EVALUATION: 'audit.module.evaluation',
+  AI: 'audit.module.ai',
+  FACE: 'audit.module.face',
 };
 
 const targetLabelKeys: Record<string, string> = {
@@ -59,6 +99,23 @@ const targetLabelKeys: Record<string, string> = {
   REPORT: 'audit.target.report',
   PRODUCT: 'audit.target.product',
   EVALUATION: 'audit.target.evaluation',
+  // Các mã đối tượng mà server thực sự ghi (xem bảng audit_logs), gồm cả tên cũ/mới của cùng một đối tượng.
+  USER_ACCOUNT: 'audit.target.user',
+  LABORATORY: 'audit.target.lab',
+  PROJECT: 'audit.target.researchProject',
+  GROUP: 'audit.target.researchGroup',
+  TASK: 'audit.target.task',
+  RESEARCH_TASK: 'audit.target.task',
+  TASK_PROPOSAL: 'audit.target.taskProposal',
+  WEBSITE_CONTENT: 'audit.target.website',
+  PUBLIC_WEBSITE_CONTENT: 'audit.target.website',
+  AI_RAG_DOCUMENT: 'audit.target.aiDocument',
+  AI_ASSISTANT: 'audit.target.aiAssistant',
+  AI_TOOL: 'audit.target.aiTool',
+  FACE_PROFILE: 'audit.target.faceProfile',
+  FACE_CONSENT: 'audit.target.faceConsent',
+  AUDIT_LOG: 'audit.title',
+  SYSTEM: 'operations.resource.system',
 };
 
 function formatTargetLocalized(targetType: string | undefined, targetId: number | null | undefined, t: Translator) {
@@ -68,12 +125,22 @@ function formatTargetLocalized(targetType: string | undefined, targetId: number 
   return targetId ? `${label} (ID: ${targetId})` : label;
 }
 
+const CURRENT_ROLES = ['ROOT', 'ADMIN', 'LAB_HEAD', 'PROJECT_APPROVER', 'PROJECT_LEAD', 'FACILITY_MANAGER'];
+
+/** Vai trò có thể là danh sách cách nhau bằng dấu phẩy (ví dụ "ADMIN,LAB_HEAD"); dịch từng vai trò. */
 function formatRoleLocalized(role: string | undefined, t: Translator) {
   if (!role) return '-';
-  if (role === 'ADMIN') return t('audit.role.admin');
-  if (role === 'LAB_MANAGER' || role === 'MANAGER') return t('audit.role.manager');
-  if (role === 'STUDENT' || role === 'USER') return t('audit.role.student');
-  return role;
+  return role
+    .split(',')
+    .map((item) => item.trim().replace(/^ROLE_/, ''))
+    .filter(Boolean)
+    .map((item) => {
+      if (CURRENT_ROLES.includes(item)) return t(roleLabelKey(item));
+      if (item === 'LAB_MANAGER' || item === 'MANAGER') return t('audit.role.manager');
+      if (item === 'STUDENT' || item === 'USER') return t('audit.role.student');
+      return item;
+    })
+    .join(' · ');
 }
 
 function formatLocalizedDateTime(value: string | undefined, locale: 'vi' | 'en', t: Translator) {
@@ -90,6 +157,18 @@ function formatLocalizedDateTime(value: string | undefined, locale: 'vi' | 'en',
   } catch {
     return value;
   }
+}
+
+/** Tách ngày và giờ để ô thời gian gọn 2 dòng thay vì một dòng dài. */
+function formatDateParts(value: string | undefined, locale: 'vi' | 'en') {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  const tag = locale === 'en' ? 'en-US' : 'vi-VN';
+  return {
+    day: new Intl.DateTimeFormat(tag, { day: '2-digit', month: '2-digit', year: 'numeric' }).format(date),
+    time: new Intl.DateTimeFormat(tag, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(date),
+  };
 }
 
 // Module badge styling class helper
@@ -115,6 +194,10 @@ const getModuleBadgeColor = (module: string) => {
       return 'bg-sky-50 text-sky-700 ring-1 ring-sky-600/20 dark:bg-sky-950/60 dark:text-sky-300 dark:ring-sky-500/30';
     case 'EVALUATION':
       return 'bg-pink-50 text-pink-700 ring-1 ring-pink-600/20 dark:bg-pink-950/60 dark:text-pink-300 dark:ring-pink-500/30';
+    case 'AI':
+      return 'bg-violet-50 text-violet-700 ring-1 ring-violet-600/20 dark:bg-violet-950/60 dark:text-violet-300 dark:ring-violet-500/30';
+    case 'FACE':
+      return 'bg-orange-50 text-orange-700 ring-1 ring-orange-600/20 dark:bg-orange-950/60 dark:text-orange-300 dark:ring-orange-500/30';
     default:
       return 'bg-slate-100 text-slate-700 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700';
   }
@@ -123,13 +206,18 @@ const getModuleBadgeColor = (module: string) => {
 export function AdminAuditLogPage() {
   const { locale, t } = useI18n();
   const [page, setPage] = useState(0);
-  const [moduleInput, setModuleInput] = useState('');
+  // A shortcut can open the log already filtered, e.g. /admin/audit-logs?module=RESEARCH.
+  const [searchParams] = useSearchParams();
+  const initialModule = searchParams.get('module')?.toUpperCase() ?? '';
+  const [moduleInput, setModuleInput] = useState(initialModule);
   const [actionInput, setActionInput] = useState('');
   const [fromDateInput, setFromDateInput] = useState('');
   const [toDateInput, setToDateInput] = useState('');
   const [keywordInput, setKeywordInput] = useState('');
 
-  const [appliedFilters, setAppliedFilters] = useState<AuditLogFilters>({});
+  const [appliedFilters, setAppliedFilters] = useState<AuditLogFilters>(
+    initialModule ? { module: initialModule } : {},
+  );
 
   const { data, isLoading, isError, refetch } = useAdminAuditLogs(page, appliedFilters);
   const lastPage = (data?.totalPages ?? 0) - 1;
@@ -185,22 +273,12 @@ export function AdminAuditLogPage() {
 
   return (
     <section className="space-y-6">
-      {/* Page Header */}
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-          {t('audit.title')}
-        </h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">
-          {locale === 'vi'
-            ? 'Theo dõi toàn bộ lịch sử hoạt động, kiểm toán và thay đổi bảo mật của hệ thống'
-            : 'Track system operational history, audit trails, and security changes'}
-        </p>
-      </div>
+      <PageHeader icon={ScrollText} title={t('audit.title')} />
 
       {/* Filter controls */}
       <form
         onSubmit={handleSearch}
-        className="grid min-w-0 gap-3 rounded-xl border border-slate-200/90 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900/60 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5"
+        className="grid min-w-0 gap-3 rounded-xl border border-slate-200/90 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900/60 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-[minmax(0,1.5fr)_repeat(4,minmax(0,1fr))_auto]"
       >
         <div className="flex flex-col gap-1.5">
           <label htmlFor="filter-keyword" className="text-xs font-semibold text-slate-600 dark:text-slate-400">
@@ -279,7 +357,7 @@ export function AdminAuditLogPage() {
           />
         </div>
 
-        <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-3 dark:border-slate-800 sm:col-span-2 sm:flex-row sm:justify-end xl:col-span-3 2xl:col-span-5">
+        <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-3 dark:border-slate-800 sm:col-span-2 sm:flex-row sm:justify-end lg:col-span-1 lg:self-end lg:border-0 lg:pt-0">
           <Button
             type="button"
             size="sm"
@@ -354,43 +432,49 @@ export function AdminAuditLogPage() {
 
           {/* Desktop Table (>= md) */}
           <div aria-label={t('audit.title')} className="app-table-frame hidden min-w-0 max-w-full overflow-x-auto md:block" role="region" tabIndex={0}>
-            <table className="w-full min-w-[960px] text-sm text-left border-collapse">
+            <table className="w-full min-w-[680px] text-sm text-left border-collapse">
               <thead className="border-b border-slate-200/90 bg-slate-50/80 text-xs font-semibold tracking-normal text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
                 <tr>
-                  <th className="px-4 py-3.5 min-w-[150px] font-semibold">{t('audit.table.time')}</th>
+                  <th className="px-4 py-3.5 min-w-[100px] font-semibold">{t('audit.table.time')}</th>
                   <th className="px-4 py-3.5 min-w-[140px] font-semibold">{t('audit.table.actor')}</th>
-                  <th className="px-4 py-3.5 min-w-[110px] font-semibold">{t('audit.table.role')}</th>
-                  <th className="px-4 py-3.5 min-w-[120px] font-semibold">{t('audit.table.module')}</th>
-                  <th className="px-4 py-3.5 min-w-[170px] font-semibold">{t('audit.table.action')}</th>
-                  <th className="px-4 py-3.5 min-w-[170px] font-semibold">{t('audit.table.target')}</th>
-                  <th className="px-4 py-3.5 min-w-[200px] font-semibold">{t('audit.table.description')}</th>
+                  <th className="px-4 py-3.5 min-w-[160px] font-semibold">{t('audit.table.action')}</th>
+                  <th className="px-4 py-3.5 min-w-[120px] font-semibold">{t('audit.table.target')}</th>
+                  <th className="px-4 py-3.5 min-w-[150px] font-semibold">{t('audit.table.description')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
                 {data.items.map((log) => (
                   <tr key={log.id} className="transition-colors hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
-                    <td className="px-4 py-3.5 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                      {formatLocalizedDateTime(log.createdAt, locale, t)}
+                    <td className="px-4 py-3.5 whitespace-nowrap align-top">
+                      {(() => {
+                        const parts = formatDateParts(log.createdAt, locale);
+                        return parts ? (
+                          <>
+                            <span className="block text-sm font-medium text-slate-800 dark:text-slate-200">{parts.day}</span>
+                            <span className="block text-xs text-slate-500 dark:text-slate-400">{parts.time}</span>
+                          </>
+                        ) : (
+                          <span className="text-xs text-slate-500">{t('common.notUpdated')}</span>
+                        );
+                      })()}
                     </td>
-                    <td className="px-4 py-3.5 font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                      {log.actorName || `ID: ${log.actorId}`}
+                    <td className="px-4 py-3.5 align-top">
+                      <span className="block font-medium text-slate-900 dark:text-slate-100">{log.actorName || `ID: ${log.actorId}`}</span>
+                      <span className="block text-xs text-slate-500 dark:text-slate-400">{formatRoleLocalized(log.actorRole, t)}</span>
                     </td>
-                    <td className="px-4 py-3.5 text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                      {formatRoleLocalized(log.actorRole, t)}
-                    </td>
-                    <td className="px-4 py-3.5 whitespace-nowrap">
-                      <span className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${getModuleBadgeColor(log.module)}`}>
+                    <td className="px-4 py-3.5 align-top">
+                      <span className="block font-medium text-slate-900 dark:text-slate-100">
+                        {t(actionLabelKeys[log.action] ?? '', log.action)}
+                      </span>
+                      <span className={`mt-1 inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${getModuleBadgeColor(log.module)}`}>
                         {t(moduleLabelKeys[log.module] ?? '', log.module)}
                       </span>
                     </td>
-                    <td className="px-4 py-3.5 font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                      {t(actionLabelKeys[log.action] ?? '', log.action)}
-                    </td>
-                    <td className="px-4 py-3.5 text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                    <td className="px-4 py-3.5 align-top text-slate-600 dark:text-slate-300">
                       {formatTargetLocalized(log.targetType, log.targetId, t)}
                     </td>
-                    <td className="px-4 py-3.5 text-slate-600 dark:text-slate-400 max-w-xs truncate" title={log.description}>
-                      {log.description || '—'}
+                    <td className="px-4 py-3.5 align-top text-slate-600 dark:text-slate-400">
+                      <span className="line-clamp-2 break-words" title={log.description}>{log.description || '—'}</span>
                     </td>
                   </tr>
                 ))}

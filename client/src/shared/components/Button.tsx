@@ -1,7 +1,7 @@
 import { forwardRef } from 'react';
 import type { ButtonHTMLAttributes } from 'react';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'outline' | 'ghost' | 'success';
+export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'dangerOutline' | 'outline' | 'ghost' | 'success';
 export type ButtonSize = 'sm' | 'md' | 'lg';
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -18,6 +18,9 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
     'app-button app-button-outline border focus-visible:ring-teal-500',
   ghost: 'app-button app-button-ghost focus-visible:ring-slate-400',
   danger: 'app-button app-button-danger focus-visible:ring-rose-500',
+  // `!` vì `.app-button-outline` (CSS chung) có độ ưu tiên cao hơn các lớp màu thông thường.
+  dangerOutline:
+    'app-button app-button-outline border !border-red-300 !text-red-600 hover:!bg-red-50 dark:!border-red-500/50 dark:!text-red-400 dark:hover:!bg-red-950/30 focus-visible:ring-rose-500',
   success: 'app-button app-button-success focus-visible:ring-emerald-500',
 };
 

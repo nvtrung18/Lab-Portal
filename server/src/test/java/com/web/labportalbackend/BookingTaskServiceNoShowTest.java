@@ -70,6 +70,9 @@ class BookingTaskServiceNoShowTest {
     @Mock
     private BookingOutboxService bookingOutboxService;
 
+    @Mock
+    private com.web.labportalbackend.lab.service.FacilityNotificationService facilityNotificationService;
+
     @InjectMocks
     private BookingTaskServiceImpl bookingTaskService;
 
@@ -132,6 +135,11 @@ class BookingTaskServiceNoShowTest {
                         "Student A".equals(data.getStudentName())
                                 && "Lab A".equals(data.getLabName())
                                 && "Vắng mặt không thông báo".equals(data.getNote())));
+        // The people in charge get one message for the session, naming the student.
+        verify(facilityNotificationService).notifyFacilityManagers(
+                eq(NotificationEventType.BOOKING_NO_SHOW_REPORTED), any(),
+                org.mockito.ArgumentMatchers.contains("Student A"),
+                eq(NotificationTargetModule.BOOKING), eq(30L), eq(true));
     }
 
     @Test

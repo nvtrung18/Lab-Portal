@@ -1,16 +1,18 @@
 import { useNavigate } from 'react-router-dom';
 
-import { Button, EmptyState, ErrorState, LoadingState, toast } from '../../../shared/components';
+import { Button, EmptyState, ErrorState, toast } from '../../../shared/components';
 import { useI18n } from '../../../shared/i18n';
 import { useMyResearchGroups } from '../hooks';
 import type { ResearchGroup } from '../types';
 import { formatGroupStatus, getStatusClass } from '../utils';
+import { Avatar, RolePill } from './DetailKit';
 
 interface MyResearchGroupsProps {
   labId: number;
   currentUserId?: number | null;
 }
 
+/** The groups the signed-in member belongs to, each opening its own page. */
 export function MyResearchGroups({ labId, currentUserId }: MyResearchGroupsProps) {
   const { locale, t } = useI18n();
   const navigate = useNavigate();
@@ -18,7 +20,7 @@ export function MyResearchGroups({ labId, currentUserId }: MyResearchGroupsProps
 
   function getProjectName(group: ResearchGroup) {
     if (group.projectTitle) {
-      return group.projectCode ? `${group.projectCode} - ${group.projectTitle}` : group.projectTitle;
+      return group.projectCode ? `${group.projectCode} · ${group.projectTitle}` : group.projectTitle;
     }
     return t('research.group.projectMissing');
   }
@@ -31,100 +33,72 @@ export function MyResearchGroups({ labId, currentUserId }: MyResearchGroupsProps
     navigate(`/app/research/projects/${group.projectId}/groups/${group.id}`);
   }
 
-  return (
-    <section className="min-w-0 space-y-6">
-      <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
-        <h2 className="text-xl font-medium text-slate-950">{t('research.group.myGroupsTitle')}</h2>
+  if (isLoading) {
+    return (
+      <div aria-busy="true" className="grid gap-5 md:grid-cols-2">
+        {[1, 2].map((n) => <div key={n} className="h-64 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800" />)}
       </div>
+    );
+  }
 
-      {isLoading ? (
-        <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
-          {[1, 2, 3].map((n) => (
-            <div key={n} className="h-56 animate-pulse rounded-lg border border-slate-200 bg-white" />
-          ))}
-        </div>
-      ) : isError ? (
-        <ErrorState onRetry={() => refetch()}>
-          {t('research.group.myGroupsLoadFailed')}
-        </ErrorState>
-      ) : groups.length === 0 ? (
-        <EmptyState>
-          {t('research.group.noMyGroups')}
-        </EmptyState>
-      ) : (
-        <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
-          {groups.map((group) => {
-            const myRole = group.myRole ?? group.members?.find((member) => member.userId === currentUserId)?.role ?? null;
-            const isLeader = myRole === 'LEADER';
+  if (isError) {
+    return <ErrorState onRetry={() => void refetch()}>{t('research.group.myGroupsLoadFailed')}</ErrorState>;
+  }
 
-            return (
-              <article
-                key={group.id}
-                className="flex min-w-0 flex-col justify-between rounded-lg border border-slate-200 bg-white p-4 shadow-sm hover:shadow-md transition duration-200 sm:p-5"
-              >
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <h3 className="min-w-0 flex-1 break-words font-medium text-slate-950 text-base leading-snug line-clamp-2" title={group.name}>
-                      {group.name}
-                    </h3>
-                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide ring-1 ${getStatusClass(group.status)}`}>
-                      {formatGroupStatus(group.status, locale)}
-                    </span>
-                  </div>
+  if (groups.length === 0) {
+    return <EmptyState>{t('research.group.noMyGroups')}</EmptyState>;
+  }
 
-                  <div className="space-y-1">
-                    <span className="block text-[11px] font-semibold text-slate-500 tracking-normal dark:text-slate-400">
-                      {t('research.group.projectLabelShort')}
-                    </span>
-                    <p className="min-w-0 break-words text-sm font-medium text-slate-800 line-clamp-2 leading-relaxed">
-                      {getProjectName(group)}
-                    </p>
-                  </div>
+  return (
+    <div className="grid gap-5 md:grid-cols-2">
+      {groups.map((group) => {
+        const myRole = group.myRole ?? group.members?.find((member) => member.userId === currentUserId)?.role ?? null;
+        const isLeader = myRole === 'LEADER';
 
-                  <div className="grid grid-cols-1 gap-4 border-t border-slate-100 pt-4 text-xs min-[380px]:grid-cols-2">
-                    <div>
-                      <span className="block font-semibold text-slate-500">{t('research.group.myRoleLabel')}</span>
-                      <span className={`inline-flex mt-1 rounded-full px-2 py-0.5 font-medium ${
-                        isLeader ? 'bg-blue-50 text-blue-700 ring-1 ring-blue-100' : 'bg-slate-50 text-slate-700 ring-1 ring-slate-100'
-                      }`}>
-                        {isLeader ? t('research.role.leader') : t('research.role.member')}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="block font-semibold text-slate-500">{t('research.group.leader')}</span>
-                      <span className="block mt-1 break-words text-slate-800 font-medium" title={group.leaderName || t('common.notAssigned')}>
-                        {group.leaderName || t('common.notAssigned')}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="block font-semibold text-slate-500">{t('research.group.membersLabel')}</span>
-                      <span className="block mt-1 text-slate-800 font-medium">
-                        {group.memberCount ?? group.members?.length ?? 0} {t('research.group.people')}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="block font-semibold text-slate-500">{t('research.group.topicRecruiting')}</span>
-                      <span className="block mt-1 break-words text-slate-800 font-medium" title={group.topicName || t('common.notUpdated')}>
-                        {group.topicName || t('common.notUpdated')}
-                      </span>
-                    </div>
-                  </div>
-                </div>
+        return (
+          <article className="app-surface-elevated flex min-w-0 flex-col rounded-2xl p-5" key={group.id}>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <h3 className="min-w-0 flex-1 break-words text-lg font-semibold leading-snug text-slate-950 dark:text-white" title={group.name}>
+                {group.name}
+              </h3>
+              <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ${getStatusClass(group.status)}`}>
+                {formatGroupStatus(group.status, locale)}
+              </span>
+            </div>
+            <p className="mt-1 line-clamp-2 break-words text-sm text-slate-500 dark:text-slate-400">{getProjectName(group)}</p>
 
-                <div className="mt-5 pt-4 border-t border-slate-100">
-                  <Button
-                    onClick={() => handleViewGroup(group)}
-                    size="sm"
-                    className="w-full flex justify-center text-sm font-semibold py-2"
-                  >
-                    {t('research.group.viewDetails')}
-                  </Button>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      )}
-    </section>
+            <div className="mt-4 flex items-center gap-2.5">
+              <Avatar name={group.leaderName ?? '?'} size="sm" />
+              <div className="min-w-0 leading-tight">
+                <p className="text-xs text-slate-500 dark:text-slate-400">{t('research.group.leader')}</p>
+                <p className="break-words text-sm font-semibold text-slate-900 dark:text-slate-100">{group.leaderName || t('common.notAssigned')}</p>
+              </div>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <div className="rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/50">
+                <p className="text-xs text-slate-500 dark:text-slate-400">{t('research.group.myRoleLabel')}</p>
+                <div className="mt-1"><RolePill leader={isLeader}>{isLeader ? t('research.role.leader') : t('research.role.member')}</RolePill></div>
+              </div>
+              <div className="rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/50">
+                <p className="text-xs text-slate-500 dark:text-slate-400">{t('research.group.membersLabel')}</p>
+                <p className="mt-1 text-lg font-semibold tabular-nums text-slate-950 dark:text-white">
+                  {group.memberCount ?? group.members?.length ?? 0}
+                  <span className="ml-1 text-xs font-normal text-slate-500 dark:text-slate-400">{t('research.group.people')}</span>
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-auto pt-5">
+              <div className="border-t border-slate-200 pt-4 dark:border-slate-700">
+                <Button className="w-full" onClick={() => handleViewGroup(group)} size="sm">
+                  {t('research.group.viewDetails')}
+                </Button>
+              </div>
+            </div>
+          </article>
+        );
+      })}
+    </div>
   );
 }

@@ -6,6 +6,8 @@ const NOTIFICATION_EVENT_TYPES = new Set<NotificationEventType>([
   'TASK_STATUS_CHANGED',
   'REPORT_SUBMITTED',
   'REPORT_REVIEWED',
+  'REPORT_REPLACED',
+  'REPORT_AWAITING_FINAL_REVIEW',
   'PROPOSAL_SUBMITTED',
   'PROPOSAL_APPROVED',
   'PROPOSAL_REJECTED',
@@ -20,9 +22,19 @@ const NOTIFICATION_EVENT_TYPES = new Set<NotificationEventType>([
   'BOOKING_NO_SHOW',
   'BOOKING_CHECKED_IN',
   'CLEANING_TASK_ASSIGNED',
+  'CLEANING_ASSIGNMENT_REMOVED',
+  'CLEANING_UNASSIGNED',
+  'CLEANING_TASK_COMPLETED',
+  'CLEANING_TASK_CANCELLED',
+  'BOOKING_NO_SHOW_REPORTED',
   'PENALTY_CREATED',
   'QR_CHECKIN_REQUESTED',
   'QR_CHECKIN_REVIEWED',
+  'APPLICATION_SUBMITTED',
+  'APPLICATION_REVIEWED',
+  'PROJECT_SUBMITTED',
+  'PROJECT_REVIEWED',
+  'ROLE_CHANGED',
 ]);
 
 function isRealtimeEvent(value: unknown): value is RealtimeEvent {
@@ -51,7 +63,11 @@ function parseEventBlock(block: string): RealtimeEvent | null {
 
   try {
     const parsed: unknown = JSON.parse(data);
-    return isRealtimeEvent(parsed) ? parsed : null;
+    // The server leaves out fields that are null (a notification about several projects has no targetId).
+    const withDefaults = parsed && typeof parsed === 'object'
+      ? { notificationEventType: null, title: null, message: null, targetModule: null, targetId: null, ...parsed }
+      : parsed;
+    return isRealtimeEvent(withDefaults) ? withDefaults : null;
   } catch {
     return null;
   }

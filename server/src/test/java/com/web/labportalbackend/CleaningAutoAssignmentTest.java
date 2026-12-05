@@ -16,7 +16,7 @@ import com.web.labportalbackend.common.enums.CleaningStatus;
 import com.web.labportalbackend.lab.entity.Laboratory;
 import com.web.labportalbackend.lab.entity.Membership;
 import com.web.labportalbackend.lab.repository.LaboratoryRepository;
-import com.web.labportalbackend.lab.repository.MembershipRepository;
+import com.web.labportalbackend.research.repository.ProjectRepository;
 import com.web.labportalbackend.notification.enums.NotificationEventType;
 import com.web.labportalbackend.notification.enums.NotificationTargetModule;
 import com.web.labportalbackend.notification.service.NotificationEmitter;
@@ -110,6 +110,10 @@ class CleaningAutoAssignmentTest {
 
         assertEquals(CleaningStatus.PENDING, response.getStatus());
         assertNull(response.getStaffId());
+        // Nobody could be picked, so the people in charge are told to assign the task by hand.
+        verify(fixture.facilityNotificationService()).notifyFacilityManagers(
+                eq(NotificationEventType.CLEANING_UNASSIGNED), any(), any(),
+                eq(NotificationTargetModule.CLEANING), any(), eq(true));
     }
 
     private Fixture fixture(
@@ -123,7 +127,7 @@ class CleaningAutoAssignmentTest {
         UserRepository userRepository = mock(UserRepository.class);
         LaboratoryRepository laboratoryRepository = mock(LaboratoryRepository.class);
         BookingRepository bookingRepository = mock(BookingRepository.class);
-        MembershipRepository membershipRepository = mock(MembershipRepository.class);
+        ProjectRepository projectRepository = mock(ProjectRepository.class);
         NotificationEmitter notificationEmitter = mock(NotificationEmitter.class);
         BookingOutboxService bookingOutboxService = mock(BookingOutboxService.class);
         AtomicReference<CleaningEntity> persistedCleaning = new AtomicReference<>();
@@ -142,8 +146,10 @@ class CleaningAutoAssignmentTest {
         when(laboratoryRepository.findByIdForCleaningRotation(LAB_ID)).thenReturn(Optional.of(lab));
         when(cleaningRepository.findFirstBySlotId(SLOT_ID))
                 .thenAnswer(invocation -> Optional.ofNullable(persistedCleaning.get()));
-        when(membershipRepository.findByLaboratoryIdAndActiveTrueAndDeletedFalseOrderByCreatedAtAscIdAsc(LAB_ID))
-                .thenReturn(memberships);
+        when(projectRepository.findFacilityMembers()).thenReturn(memberships.stream()
+                .filter(membership -> Boolean.TRUE.equals(membership.getActive()))
+                .map(Membership::getUser)
+                .toList());
         when(cleaningRepository.findCompletedStaffIdsByLabIdAndRotationRoundAndStatuses(
                 LAB_ID, currentRound, COMPLETED_STATUSES)).thenReturn(completedStaffIds);
         when(cleaningRepository.findAssignedStaffIdsByLabIdAndStatuses(
@@ -156,16 +162,21 @@ class CleaningAutoAssignmentTest {
         });
         when(bookingRepository.countActiveByTimeSlotIdAndStatusIn(any(), any())).thenReturn(0L);
 
+        com.web.labportalbackend.lab.service.FacilityNotificationService facilityNotificationService =
+                mock(com.web.labportalbackend.lab.service.FacilityNotificationService.class);
         return new Fixture(new CleaningServiceImpl(
                 cleaningRepository,
                 timeSlotRepository,
                 userRepository,
                 laboratoryRepository,
                 bookingRepository,
-                membershipRepository,
+                projectRepository,
                 notificationEmitter,
-                bookingOutboxService
-        ), cleaningRepository, notificationEmitter, bookingOutboxService, lab);
+                bookingOutboxService,
+                com.web.labportalbackend.lab.security.TestFacilityAccess.service(),
+                facilityNotificationService,
+                mock(com.web.labportalbackend.common.email.AfterCommitEmailSender.class)
+        ), cleaningRepository, notificationEmitter, bookingOutboxService, facilityNotificationService, lab);
     }
 
     private Membership membership(Long membershipId, Long userId, boolean active) {
@@ -190,6 +201,7 @@ class CleaningAutoAssignmentTest {
             CleaningRepository cleaningRepository,
             NotificationEmitter notificationEmitter,
             BookingOutboxService bookingOutboxService,
+            com.web.labportalbackend.lab.service.FacilityNotificationService facilityNotificationService,
             Laboratory lab
     ) {
     }

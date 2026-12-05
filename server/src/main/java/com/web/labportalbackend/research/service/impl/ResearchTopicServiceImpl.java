@@ -5,8 +5,9 @@ import com.web.labportalbackend.auth.repository.UserRepository;
 import com.web.labportalbackend.common.enums.LabStatus;
 import com.web.labportalbackend.common.exception.ResourceNotFoundException;
 import com.web.labportalbackend.lab.entity.Laboratory;
-import com.web.labportalbackend.lab.repository.LaboratoryRepository;
-import com.web.labportalbackend.lab.repository.MembershipRepository;
+import com.web.labportalbackend.auth.security.SystemAccessService;
+import com.web.labportalbackend.lab.service.LabContextService;
+import com.web.labportalbackend.research.repository.ProjectRepository;
 import com.web.labportalbackend.research.dto.request.CreateTopicRequest;
 import com.web.labportalbackend.research.dto.response.TopicResponse;
 import com.web.labportalbackend.research.entity.ResearchTopicEntity;
@@ -30,17 +31,17 @@ public class ResearchTopicServiceImpl implements ResearchTopicService {
 
     private final ResearchTopicRepository topicRepository;
     private final GroupRepository groupRepository;
-    private final LaboratoryRepository laboratoryRepository;
-    private final MembershipRepository membershipRepository;
+    private final LabContextService labContextService;
+    private final ProjectRepository projectRepository;
+    private final SystemAccessService systemAccessService;
     private final UserRepository userRepository;
 
     @Override
     @Transactional
     public TopicResponse createTopic(CreateTopicRequest request) {
         User currentUser = getCurrentUser();
-        Laboratory lab = laboratoryRepository.findById(request.getLabId())
-                .orElseThrow(() -> new ResourceNotFoundException("Laboratory", request.getLabId()));
-        assertManagerOwnsLab(currentUser, lab);
+        Laboratory lab = requireAlelaNetwork(request.getLabId());
+        assertCanManageTopics(currentUser);
         assertLabCanHostResearch(lab);
 
         ResearchTopicEntity topic = ResearchTopicEntity.builder()
@@ -60,8 +61,7 @@ public class ResearchTopicServiceImpl implements ResearchTopicService {
     @Override
     @Transactional(readOnly = true)
     public List<TopicResponse> getByLab(Long labId) {
-        Laboratory lab = laboratoryRepository.findById(labId)
-                .orElseThrow(() -> new ResourceNotFoundException("Laboratory", labId));
+        Laboratory lab = requireAlelaNetwork(labId);
         assertCanViewLab(getCurrentUser(), lab);
 
         return topicRepository.findByLabIdAndDeletedFalseAndActiveTrue(labId)
@@ -74,32 +74,26 @@ public class ResearchTopicServiceImpl implements ResearchTopicService {
     }
 
     private void assertCanViewLab(User currentUser, Laboratory lab) {
-        if (currentUser.hasRole("LAB_MANAGER")) {
-            assertManagerOwnsLab(currentUser, lab);
-            return;
-        }
-
-        if (currentUser.hasRole("STUDENT") &&
-                membershipRepository.existsByUserIdAndLaboratoryIdAndActiveTrueAndDeletedFalse(
-                        currentUser.getId(),
-                        lab.getId()
-                )) {
+        if (systemAccessService.isAdmin(currentUser) || systemAccessService.canCreateProject(currentUser)
+                || projectRepository.isMemberOfAnyApprovedProject(currentUser.getId())) {
             return;
         }
 
         throw new AccessDeniedException("Cannot access research topics for this lab");
     }
 
-    private void assertManagerOwnsLab(User currentUser, Laboratory lab) {
-        if (!currentUser.hasRole("LAB_MANAGER")) {
-            throw new AccessDeniedException("Only lab managers can create research topics");
+    private void assertCanManageTopics(User currentUser) {
+        if (!systemAccessService.canCreateProject(currentUser)) {
+            throw new AccessDeniedException("Only a Project Lead can create research topics");
         }
+    }
 
-        Laboratory managedLab = laboratoryRepository.findFirstByManagerIdAndDeletedFalse(currentUser.getId())
-                .orElseThrow(() -> new AccessDeniedException("Lab manager is not assigned to any lab"));
-        if (!managedLab.getId().equals(lab.getId())) {
-            throw new AccessDeniedException("Cannot access research topics from another lab");
+    private Laboratory requireAlelaNetwork(Long labId) {
+        Laboratory alela = labContextService.getAlelaNetwork();
+        if (labId != null && !alela.getId().equals(labId)) {
+            throw new ResourceNotFoundException("Laboratory", labId);
         }
+        return alela;
     }
 
     private void assertLabCanHostResearch(Laboratory lab) {

@@ -1,4 +1,5 @@
 export * from './Badge';
+export * from './CameraStage';
 export * from './Button';
 export * from './ConfirmDialog';
 export * from './DataState';
@@ -9,9 +10,8 @@ export * from './LanguageSwitcher';
 export * from './Modal';
 export * from './PortalBrand';
 export * from './NotFoundPage';
-export * from './ProtectedRoute';
-export * from './RoleBasedRoute';
-export * from './RoleGuard';
+export * from './PageHeader';
+export * from './ReasonDialog';
 export * from './ThemeToggle';
 export * from './ToastContainer';
 export * from './toast';

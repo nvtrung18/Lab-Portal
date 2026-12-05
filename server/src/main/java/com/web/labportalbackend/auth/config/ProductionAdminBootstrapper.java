@@ -4,6 +4,7 @@ import com.web.labportalbackend.auth.entity.Role;
 import com.web.labportalbackend.auth.entity.User;
 import com.web.labportalbackend.auth.repository.RoleRepository;
 import com.web.labportalbackend.auth.repository.UserRepository;
+import com.web.labportalbackend.auth.security.SystemRoleNames;
 import com.web.labportalbackend.common.enums.UserStatus;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -20,7 +21,9 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Creates a production administrator once, without assigning a built-in seed password.
+ * Creates the production Root account once, without assigning a built-in seed password.
+ * Root only grants the ADMIN role and assigns the Lab Head; it holds no other role.
+ * The BOOTSTRAP_ADMIN_* variables keep their names so existing deployments need no change.
  */
 @Slf4j
 @Component
@@ -29,7 +32,7 @@ import java.util.Set;
 public class ProductionAdminBootstrapper implements ApplicationRunner {
 
     private static final Set<String> RESERVED_SEED_USERNAMES = Set.of(
-            "admin", "lab_manager", "user1",
+            "admin", "root", "labhead", "approver", "lab_manager", "user1",
             "manager01", "manager02", "manager03", "manager04", "manager05",
             "student01", "student02", "student03", "student04", "student05"
     );
@@ -63,14 +66,23 @@ public class ProductionAdminBootstrapper implements ApplicationRunner {
 
         User existing = userRepository.findByUsername(username).orElse(null);
         if (existing != null) {
-            if (!existing.hasRole("ADMIN")
+            if ((!existing.hasRole(SystemRoleNames.ROOT) && !existing.hasRole(SystemRoleNames.ADMIN))
                     || !Boolean.TRUE.equals(existing.getActive())
                     || Boolean.TRUE.equals(existing.getDeleted())
                     || existing.getStatus() != UserStatus.ACTIVE) {
                 throw new IllegalStateException(
-                        "BOOTSTRAP_ADMIN_USERNAME already exists but is not an active administrator.");
+                        "BOOTSTRAP_ADMIN_USERNAME already exists but is not an active Root or administrator account.");
             }
-            log.info("Production bootstrap administrator already exists.");
+            if (!existing.hasRole(SystemRoleNames.ROOT)) {
+                // Account created before the Root role existed: it becomes Root, which holds no other role.
+                Role rootRole = requireRole(SystemRoleNames.ROOT);
+                existing.getRoles().clear();
+                existing.addRole(rootRole);
+                userRepository.save(existing);
+                log.info("Converted the production bootstrap administrator to the Root account.");
+                return;
+            }
+            log.info("Production Root account already exists.");
             return;
         }
 
@@ -89,21 +101,25 @@ public class ProductionAdminBootstrapper implements ApplicationRunner {
                     "BOOTSTRAP_ADMIN_EMAIL is already assigned to a different user.");
         }
 
-        Role adminRole = roleRepository.findByName("ADMIN")
-                .orElseThrow(() -> new IllegalStateException("Required ADMIN role is missing."));
+        Role rootRole = requireRole(SystemRoleNames.ROOT);
 
-        User admin = new User();
-        admin.setEmail(email);
-        admin.setUsername(username);
-        admin.setPassword(passwordEncoder.encode(password));
-        admin.setFullName("Production Administrator");
-        admin.setStatus(UserStatus.ACTIVE);
-        admin.setActive(true);
-        admin.setDeleted(false);
-        admin.addRole(adminRole);
-        userRepository.save(admin);
+        User root = new User();
+        root.setEmail(email);
+        root.setUsername(username);
+        root.setPassword(passwordEncoder.encode(password));
+        root.setFullName("Root Account");
+        root.setStatus(UserStatus.ACTIVE);
+        root.setActive(true);
+        root.setDeleted(false);
+        root.addRole(rootRole);
+        userRepository.save(root);
 
-        log.info("Created the initial production administrator account.");
+        log.info("Created the initial production Root account.");
+    }
+
+    private Role requireRole(String roleName) {
+        return roleRepository.findByName(roleName)
+                .orElseThrow(() -> new IllegalStateException("Required " + roleName + " role is missing."));
     }
 
     private String requireText(String value, String environmentVariable) {

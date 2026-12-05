@@ -3,7 +3,6 @@ package com.web.labportalbackend.research.service;
 import com.web.labportalbackend.admin.audit.enums.AuditAction;
 import com.web.labportalbackend.admin.audit.repository.AuditLogRepository;
 import com.web.labportalbackend.admin.audit.service.AuditLogService;
-import com.web.labportalbackend.auth.entity.Role;
 import com.web.labportalbackend.auth.entity.User;
 import com.web.labportalbackend.auth.repository.RoleRepository;
 import com.web.labportalbackend.auth.repository.UserRepository;
@@ -180,13 +179,10 @@ class TaskMetadataPatchTransactionIntegrationTest {
     }
 
     private TaskEntity fixture(String suffix) {
-        Role managerRole = roleRepository.findByName("LAB_MANAGER")
-                .orElseGet(() -> roleRepository.save(new Role("LAB_MANAGER", "Lab manager")));
         User manager = new User();
         manager.setUsername("patch-manager-" + suffix);
         manager.setEmail("patch-manager-" + suffix + "@example.test");
         manager.setPassword("password");
-        manager.addRole(managerRole);
         manager = userRepository.save(manager);
 
         Laboratory lab = new Laboratory();
@@ -196,7 +192,8 @@ class TaskMetadataPatchTransactionIntegrationTest {
         lab.setManager(manager);
         lab = laboratoryRepository.save(lab);
 
-        ProjectEntity project = ProjectEntity.builder().lab(lab).title("Patch Project " + suffix).build();
+        ProjectEntity project = ProjectEntity.builder().lab(lab).manager(manager)
+                .title("Patch Project " + suffix).build();
         project = projectRepository.save(project);
         TaskEntity task = TaskEntity.builder()
                 .projectId(project.getId())

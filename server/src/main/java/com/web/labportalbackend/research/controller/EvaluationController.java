@@ -28,7 +28,7 @@ public class EvaluationController {
 
     @PostMapping("/evaluations")
     @Operation(summary = "Evaluate a student in a research project")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<EvaluationResponse>> evaluateProject(
             @Valid @RequestBody EvaluationRequest request
     ) {
@@ -38,7 +38,7 @@ public class EvaluationController {
 
     @GetMapping("/projects/{id}/evaluations")
     @Operation(summary = "Get project evaluations", description = "Managers see project evaluations; students see their own evaluation")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER', 'STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<List<EvaluationResponse>>> getEvaluationsByProject(@PathVariable Long id) {
         return ResponseEntity.ok(
                 Response.ok("Evaluations retrieved successfully", evaluationService.getByProject(id))
@@ -47,7 +47,7 @@ public class EvaluationController {
 
     @GetMapping("/research-groups/{groupId}/evaluations")
     @Operation(summary = "Get evaluations by research group")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER', 'STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<List<EvaluationResponse>>> getEvaluationsByGroup(@PathVariable Long groupId) {
         return ResponseEntity.ok(
                 Response.ok("Evaluations retrieved successfully", evaluationService.getByGroup(groupId))

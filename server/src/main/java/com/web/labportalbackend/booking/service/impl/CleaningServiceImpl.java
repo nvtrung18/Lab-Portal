@@ -16,11 +16,12 @@ import com.web.labportalbackend.booking.service.CleaningService;
 import com.web.labportalbackend.common.enums.BookingStatus;
 import com.web.labportalbackend.common.enums.CleaningStatus;
 import com.web.labportalbackend.common.enums.TimeSlotStatus;
+import com.web.labportalbackend.common.email.AfterCommitEmailSender;
 import com.web.labportalbackend.common.email.BookingEmailData;
+import com.web.labportalbackend.lab.service.FacilityNotificationService;
 import com.web.labportalbackend.lab.entity.Laboratory;
-import com.web.labportalbackend.lab.entity.Membership;
+import com.web.labportalbackend.research.repository.ProjectRepository;
 import com.web.labportalbackend.lab.repository.LaboratoryRepository;
-import com.web.labportalbackend.lab.repository.MembershipRepository;
 import com.web.labportalbackend.notification.enums.NotificationEventType;
 import com.web.labportalbackend.notification.enums.NotificationTargetModule;
 import com.web.labportalbackend.notification.service.NotificationEmitter;
@@ -33,6 +34,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -57,9 +60,15 @@ public class CleaningServiceImpl implements CleaningService {
     private final UserRepository userRepository;
     private final LaboratoryRepository laboratoryRepository;
     private final BookingRepository bookingRepository;
-    private final MembershipRepository membershipRepository;
+    private final ProjectRepository projectRepository;
     private final NotificationEmitter notificationEmitter;
     private final BookingOutboxService bookingOutboxService;
+    private final com.web.labportalbackend.lab.security.FacilityAccessService facilityAccessService;
+    private final FacilityNotificationService facilityNotificationService;
+    private final AfterCommitEmailSender emailSender;
+
+    private static final DateTimeFormatter SLOT_TIME_FORMAT =
+            DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(ZoneId.of("Asia/Ho_Chi_Minh"));
 
     @Override
     @Transactional
@@ -82,20 +91,13 @@ public class CleaningServiceImpl implements CleaningService {
         }
 
         Long labId = lab.getId();
-        List<User> activeStudents = membershipRepository
-                .findByLaboratoryIdAndActiveTrueAndDeletedFalseOrderByCreatedAtAscIdAsc(labId)
+        List<User> activeStudents = projectRepository.findFacilityMembers()
                 .stream()
-                .filter(membership -> Boolean.TRUE.equals(membership.getActive()))
-                .filter(membership -> !Boolean.TRUE.equals(membership.getDeleted()))
-                .filter(membership -> membership.getUser() != null)
-                .filter(membership -> membership.getUser().getId() != null)
-                .filter(membership -> membership.getUser().hasRole("STUDENT"))
-                .filter(membership -> Boolean.TRUE.equals(membership.getUser().getActive()))
-                .filter(membership -> !Boolean.TRUE.equals(membership.getUser().getDeleted()))
-                .map(Membership::getUser)
-                .distinct()
+                .filter(user -> user.getId() != null)
+                .filter(user -> user.hasRole("STUDENT"))
                 .toList();
         if (activeStudents.isEmpty()) {
+            notifyNoCleanerAvailable(cleaning);
             return;
         }
 
@@ -125,6 +127,7 @@ public class CleaningServiceImpl implements CleaningService {
                 .filter(student -> !assignedStaffIds.contains(student.getId()))
                 .toList();
         if (availableStudents.isEmpty()) {
+            notifyNoCleanerAvailable(cleaning);
             return;
         }
 
@@ -145,7 +148,9 @@ public class CleaningServiceImpl implements CleaningService {
         assertManagerOwnsLab(getCurrentUser(), cleaning.getSlot().getLab());
         Laboratory lab = findLabForCleaningRotation(cleaning.getSlot().getLab().getId());
         assignToStudent(cleaning, staffId, lab.getCleaningRotationRound());
-        return toResponse(cleaningRepository.save(cleaning));
+        CleaningEntity saved = cleaningRepository.save(cleaning);
+        notifyCleaningAssignment(saved, saved.getStaff());
+        return toResponse(saved);
     }
 
     @Override
@@ -266,7 +271,12 @@ public class CleaningServiceImpl implements CleaningService {
         if (cleaning.getRotationRound() == null) {
             cleaning.setRotationRound(lab.getCleaningRotationRound());
         }
-        return toResponse(cleaningRepository.save(cleaning));
+        CleaningEntity saved = cleaningRepository.save(cleaning);
+        facilityNotificationService.notifyFacilityManagers(NotificationEventType.CLEANING_TASK_COMPLETED,
+                "Đã hoàn thành vệ sinh",
+                displayName(currentUser) + " đã hoàn thành vệ sinh sau ca " + slotLabel(saved.getSlot()) + ".",
+                NotificationTargetModule.CLEANING, saved.getId(), true);
+        return toResponse(saved);
     }
 
     @Override
@@ -282,7 +292,9 @@ public class CleaningServiceImpl implements CleaningService {
         }
 
         cleaning.setStatus(CleaningStatus.CANCELLED);
-        return toResponse(cleaningRepository.save(cleaning));
+        CleaningEntity saved = cleaningRepository.save(cleaning);
+        notifyCleaningCancelled(saved);
+        return toResponse(saved);
     }
 
     @Override
@@ -305,7 +317,9 @@ public class CleaningServiceImpl implements CleaningService {
                         .status(CleaningStatus.PENDING)
                         .build());
         assignToStudent(cleaning, assigneeId, rotationRound);
-        return cleaningRepository.save(cleaning);
+        CleaningEntity saved = cleaningRepository.save(cleaning);
+        notifyCleaningAssignment(saved, saved.getStaff());
+        return saved;
     }
 
     private void assignToStudent(CleaningEntity cleaning, Long staffId, Integer rotationRound) {
@@ -353,6 +367,36 @@ public class CleaningServiceImpl implements CleaningService {
                         .build());
     }
 
+    /** Nobody could be picked automatically: the facility managers must assign the task by hand. */
+    private void notifyNoCleanerAvailable(CleaningEntity cleaning) {
+        facilityNotificationService.notifyFacilityManagers(NotificationEventType.CLEANING_UNASSIGNED,
+                "Chưa có người vệ sinh",
+                "Không tìm được thành viên phù hợp để tự động phân công vệ sinh sau ca "
+                        + slotLabel(cleaning.getSlot()) + ". Vui lòng phân công thủ công.",
+                NotificationTargetModule.CLEANING, cleaning.getId(), true);
+    }
+
+    /** The student who held the task is told it was cancelled; a task nobody held needs no message. */
+    private void notifyCleaningCancelled(CleaningEntity cleaning) {
+        User staff = cleaning.getStaff();
+        if (staff == null) {
+            return;
+        }
+        String title = "Phân công vệ sinh đã bị hủy";
+        String message = "Nhiệm vụ vệ sinh sau ca " + slotLabel(cleaning.getSlot()) + " đã bị Quản lý CSVC hủy.";
+        notificationEmitter.emitToActiveRecipients(List.of(staff.getId()), NotificationEventType.CLEANING_TASK_CANCELLED,
+                title, message, NotificationTargetModule.CLEANING, cleaning.getId(), null);
+        emailSender.send(List.of(staff.getEmail()), title, message);
+    }
+
+    private static String slotLabel(TimeSlot slot) {
+        return SLOT_TIME_FORMAT.format(slot.getStartTime()) + " - " + SLOT_TIME_FORMAT.format(slot.getEndTime());
+    }
+
+    private static String displayName(User user) {
+        return user.getFullName() == null || user.getFullName().isBlank() ? user.getUsername() : user.getFullName();
+    }
+
     private CleaningResponse toResponse(CleaningEntity cleaning) {
         long participantCount = bookingRepository.countActiveByTimeSlotIdAndStatusIn(
                 cleaning.getSlot().getId(),
@@ -380,14 +424,8 @@ public class CleaningServiceImpl implements CleaningService {
     }
 
     private void assertManagerOwnsLab(User currentUser, Laboratory lab) {
-        if (!currentUser.hasRole("LAB_MANAGER")) {
-            throw new AccessDeniedException("Only lab managers can manage cleaning tasks");
-        }
-
-        Laboratory managedLab = laboratoryRepository.findFirstByManagerIdAndDeletedFalse(currentUser.getId())
-                .orElseThrow(() -> new AccessDeniedException("Lab manager is not assigned to any lab"));
-        if (!managedLab.getId().equals(lab.getId())) {
-            throw new AccessDeniedException("Cannot manage cleaning tasks from another lab");
+        if (!facilityAccessService.canManageFacility(currentUser)) {
+            throw new AccessDeniedException("Only facility managers can manage cleaning tasks");
         }
     }
 

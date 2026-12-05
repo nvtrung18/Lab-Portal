@@ -9,6 +9,7 @@ import com.web.labportalbackend.auth.repository.UserRepository;
 import com.web.labportalbackend.auth.security.JwtProvider;
 import com.web.labportalbackend.auth.security.GoogleIdentity;
 import com.web.labportalbackend.auth.security.GoogleIdentityVerifier;
+import com.web.labportalbackend.auth.security.SystemRoleNames;
 import com.web.labportalbackend.auth.service.AuthService;
 import com.web.labportalbackend.auth.service.RedisOtpService;
 import com.web.labportalbackend.admin.audit.enums.AuditAction;
@@ -37,6 +38,7 @@ import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -64,6 +66,8 @@ public class AuthServiceImpl implements AuthService {
     private final GoogleIdentityVerifier googleIdentityVerifier;
     private final RedisOtpService redisOtpService;
     private final AuditLogService auditLogService;
+    private final com.web.labportalbackend.research.repository.ProjectRepository projectRepository;
+    private final com.web.labportalbackend.research.repository.GroupMemberRepository groupMemberRepository;
 
     @Value("${jwt.access-token-expiration}")
     private long accessTokenExpiration;
@@ -229,7 +233,7 @@ public class AuthServiceImpl implements AuthService {
     @Transactional(readOnly = true)
     public List<RoleResponse> getAllRoles() {
         return roleRepository.findAll().stream()
-                .filter(role -> !"ADMIN".equalsIgnoreCase(role.getName()))
+                .filter(role -> !SystemRoleNames.HIERARCHICAL_ROLES.contains(role.getName().toUpperCase(Locale.ROOT)))
                 .map(AuthMapper::toRoleResponse)
                 .toList();
     }
@@ -238,7 +242,7 @@ public class AuthServiceImpl implements AuthService {
     @Transactional(readOnly = true)
     public List<UserResponse> getAllUsers() {
         return userRepository.findAll().stream()
-                .filter(user -> !user.hasRole("ADMIN"))
+                .filter(user -> !isProtectedAccount(user))
                 .filter(user -> user.getStatus() != UserStatus.PENDING_VERIFICATION)
                 .map(this::mapUserToResponse)
                 .toList();
@@ -249,7 +253,7 @@ public class AuthServiceImpl implements AuthService {
     public UserResponse getUserById(Long id) {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("User not found with ID: " + id));
-        if (user.hasRole("ADMIN")) {
+        if (isProtectedAccount(user)) {
             throw new EntityNotFoundException("User not found with ID: " + id);
         }
         return mapUserToResponse(user);
@@ -260,7 +264,7 @@ public class AuthServiceImpl implements AuthService {
     public UserResponse updateUserRoles(Long id, UpdateUserRolesRequest request) {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("User not found with ID: " + id));
-        if (user.hasRole("ADMIN")) {
+        if (isProtectedAccount(user)) {
             throw new IllegalArgumentException("Không thể quản lý tài khoản ADMIN.");
         }
         Set<String> roles = request.getRoles();
@@ -373,7 +377,7 @@ public class AuthServiceImpl implements AuthService {
                 .orElseThrow(() -> new EntityNotFoundException("User not found with ID: " + id));
 
         // 2. Không cho đổi role của ADMIN chính.
-        if (user.hasRole("ADMIN")) {
+        if (isProtectedAccount(user)) {
             throw new IllegalArgumentException("Không thể thay đổi vai trò của tài khoản ADMIN.");
         }
 
@@ -512,12 +516,13 @@ public class AuthServiceImpl implements AuthService {
     public UserResponse banUser(Long id) {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("User not found with ID: " + id));
-        if (user.hasRole("ADMIN")) {
+        if (isProtectedAccount(user)) {
             throw new IllegalArgumentException("Không thể khóa tài khoản ADMIN.");
         }
         if (user.hasRole("LAB_MANAGER") && laboratoryRepository.findFirstByManagerIdAndDeletedFalse(id).isPresent()) {
             throw new IllegalArgumentException("Vui lòng gỡ manager khỏi lab trước khi khóa tài khoản.");
         }
+        assertHoldsNoResponsibility(user);
         user.setStatus(UserStatus.SUSPENDED);
         user.setActive(false);
         User saved = userRepository.save(user);
@@ -536,7 +541,7 @@ public class AuthServiceImpl implements AuthService {
     public UserResponse unbanUser(Long id) {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("User not found with ID: " + id));
-        if (user.hasRole("ADMIN")) {
+        if (isProtectedAccount(user)) {
             throw new IllegalArgumentException("Không thể quản lý tài khoản ADMIN.");
         }
         user.setStatus(UserStatus.ACTIVE);
@@ -550,6 +555,30 @@ public class AuthServiceImpl implements AuthService {
                 "Admin đã mở khóa tài khoản " + displayName(saved) + "."
         );
         return mapUserToResponse(saved);
+    }
+
+    /**
+     * Whoever a user leaves behind must be named: a banned account may not hold a role or a piece of work that has
+     * to be handed to a successor. The admin first replaces the user through the successor operations.
+     */
+    private void assertHoldsNoResponsibility(User user) {
+        if (user.hasRole(SystemRoleNames.PROJECT_APPROVER)) {
+            throw new IllegalArgumentException("Người dùng đang là Quản lý cấp cao. Trưởng phòng thí nghiệm phải chọn người thay trước khi khóa.");
+        }
+        if (!projectRepository.findByManagerId(user.getId()).isEmpty() || user.hasRole(SystemRoleNames.PROJECT_LEAD)) {
+            throw new IllegalArgumentException("Người dùng đang là Quản lý dự án. Admin phải gỡ quyền và chọn người kế thừa trước khi khóa.");
+        }
+        if (!projectRepository.findBySecretaryId(user.getId()).isEmpty()
+                || !groupMemberRepository
+                        .findByUserIdAndActiveTrueAndDeletedFalseAndGroupActiveTrueAndGroupDeletedFalse(user.getId())
+                        .isEmpty()) {
+            throw new IllegalArgumentException("Người dùng đang giữ vai trò trong dự án/nhóm. Trưởng dự án phải gỡ và chọn người kế thừa trước khi khóa.");
+        }
+    }
+
+    /** Admin tier (ADMIN, which Lab Head also holds) and Root are managed by Root only, never by user management. */
+    private boolean isProtectedAccount(User user) {
+        return user.hasRole(SystemRoleNames.ADMIN) || user.hasRole(SystemRoleNames.ROOT);
     }
 
     private String displayName(User user) {

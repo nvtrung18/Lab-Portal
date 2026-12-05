@@ -12,8 +12,8 @@ import com.web.labportalbackend.common.exception.ResourceNotFoundException;
 import com.web.labportalbackend.notification.enums.NotificationEventType;
 import com.web.labportalbackend.notification.enums.NotificationTargetModule;
 import com.web.labportalbackend.notification.service.NotificationEmitter;
-import com.web.labportalbackend.lab.entity.Laboratory;
-import com.web.labportalbackend.lab.repository.LaboratoryRepository;
+import com.web.labportalbackend.lab.service.LabContextService;
+import com.web.labportalbackend.research.security.ProjectAccessService;
 import com.web.labportalbackend.research.dto.request.SubmitReportRequest;
 import com.web.labportalbackend.research.dto.request.ReplaceReportRequest;
 import com.web.labportalbackend.research.dto.request.LeaderReviewReportRequest;
@@ -85,12 +85,14 @@ public class ReportServiceImpl implements ReportService {
     private final GroupRepository groupRepository;
     private final GroupMemberRepository groupMemberRepository;
     private final CommentRepository commentRepository;
-    private final LaboratoryRepository laboratoryRepository;
+    private final LabContextService labContextService;
+    private final ProjectAccessService projectAccessService;
     private final UserRepository userRepository;
     private final ResearchLogService researchLogService;
     private final SystemConfigService systemConfigService;
     private final AuditLogService auditLogService;
     private final NotificationEmitter notificationEmitter;
+    private final com.web.labportalbackend.research.service.ReportNotificationService reportNotificationService;
 
     @Value("${app.research.report-storage-path:storage/reports}")
     private String reportStoragePath;
@@ -171,9 +173,7 @@ public class ReportServiceImpl implements ReportService {
                     saved.getId(),
                     displayName(currentUser) + " đã nộp báo cáo cho nhiệm vụ " + task.getTitle() + "."
             );
-            notificationEmitter.emit(saved.getSubmittedById(), NotificationEventType.REPORT_SUBMITTED,
-                    "Report submitted", "Your report was submitted for review",
-                    NotificationTargetModule.REPORT, saved.getId(), null);
+            reportNotificationService.reportSubmitted(saved, currentUser, milestone.getProject());
             return enrich(ReportMapper.toResponse(saved, currentUser));
         } catch (DataIntegrityViolationException ex) {
             deleteStoredFile(storedFile.path());
@@ -279,12 +279,8 @@ public class ReportServiceImpl implements ReportService {
         User currentUser = getCurrentUser();
         GroupEntity group = groupRepository.findByIdAndDeletedFalseAndActiveTrue(groupId)
                 .orElseThrow(() -> new ResourceNotFoundException("Research group", groupId));
-        if (currentUser.hasRole("LAB_MANAGER")) {
-            Laboratory managedLab = laboratoryRepository.findFirstByManagerIdAndDeletedFalse(currentUser.getId())
-                    .orElseThrow(() -> new AccessDeniedException("Lab manager is not assigned to any lab"));
-            if (group.getLab() == null || !managedLab.getId().equals(group.getLab().getId())) {
-                throw new AccessDeniedException("Cannot access reports from another lab");
-            }
+        if (group.getProject() != null && projectAccessService.canManage(currentUser, group.getProject())) {
+            // The project lead or secretary may read every report of the group.
         } else if (currentUser.hasRole("STUDENT")) {
             GroupRole role = groupMemberRepository.findActiveRoleByGroupIdAndUserId(groupId, currentUser.getId())
                     .orElseThrow(() -> new AccessDeniedException("Cannot access reports for this group"));
@@ -340,9 +336,9 @@ public class ReportServiceImpl implements ReportService {
     @Transactional(readOnly = true)
     public List<ReportResponse> getPendingManagerReviewByLab(Long labId) {
         User currentUser = getCurrentUser();
-        Laboratory managedLab = assertManagerOwnsLab(currentUser, labId);
+        assertAlelaNetwork(labId);
         boolean requireLeaderReview = systemConfig().research().requireLeaderReviewBeforeManagerReview();
-        return reportRepository.findPendingManagerReviewByLabId(managedLab.getId(), requireLeaderReview).stream()
+        return reportRepository.findPendingManagerReviewByManagerId(currentUser.getId(), requireLeaderReview).stream()
                 .map(report -> {
                     MilestoneEntity milestone = findMilestone(report.getMilestoneId());
                     GroupEntity group = report.getGroupId() == null
@@ -378,7 +374,7 @@ public class ReportServiceImpl implements ReportService {
             throw new AccessDeniedException("Bạn không có quyền xử lý báo cáo này.");
         }
         if (currentUser.getId().equals(report.getSubmittedById())) {
-            throw new AccessDeniedException("Bạn không thể tự xử lý báo cáo của chính mình. Báo cáo này sẽ do quản lý PTN duyệt.");
+            throw new AccessDeniedException("Bạn không thể tự xử lý báo cáo của chính mình. Báo cáo này sẽ do Quản lý dự án duyệt.");
         }
 
         assertCanViewReports(currentUser, findMilestone(report.getMilestoneId()));
@@ -444,7 +440,8 @@ public class ReportServiceImpl implements ReportService {
                 saved.getId(),
                 displayName(currentUser) + " đã kiểm tra báo cáo v" + saved.getVersion() + "."
         );
-        emitReportReviewed(saved);
+        reportNotificationService.leaderReviewed(saved, findSubmitter(saved),
+                findMilestone(saved.getMilestoneId()).getProject(), comment);
         return enrich(ReportMapper.toResponse(saved));
     }
 
@@ -455,14 +452,7 @@ public class ReportServiceImpl implements ReportService {
         User currentUser = getCurrentUser();
         MilestoneEntity milestone = findMilestone(report.getMilestoneId());
 
-        if (!currentUser.hasRole("LAB_MANAGER")) {
-            throw new AccessDeniedException("Bạn không có quyền duyệt báo cáo này.");
-        }
-
-        Laboratory managedLab = laboratoryRepository.findFirstByManagerIdAndDeletedFalse(currentUser.getId())
-                .orElse(null);
-        if (managedLab == null || milestone.getProject().getLab() == null
-                || !managedLab.getId().equals(milestone.getProject().getLab().getId())) {
+        if (!projectAccessService.canDecide(currentUser, milestone.getProject())) {
             throw new AccessDeniedException("Bạn không có quyền duyệt báo cáo này.");
         }
 
@@ -504,11 +494,11 @@ public class ReportServiceImpl implements ReportService {
 
         String commentPrefix;
         if (decision == ManagerReportDecision.APPROVE) {
-            commentPrefix = "Quản lý PTN đã chấp nhận báo cáo: ";
+            commentPrefix = "Quản lý dự án đã chấp nhận báo cáo: ";
         } else if (decision == ManagerReportDecision.REQUEST_REVISION) {
-            commentPrefix = "Quản lý PTN yêu cầu nộp lại báo cáo: ";
+            commentPrefix = "Quản lý dự án yêu cầu nộp lại báo cáo: ";
         } else {
-            commentPrefix = "Quản lý PTN từ chối báo cáo: ";
+            commentPrefix = "Quản lý dự án từ chối báo cáo: ";
         }
         saveReviewComment(reportId, currentUser.getId(), commentPrefix + comment);
         reportRepository.saveAndFlush(report);
@@ -535,14 +525,8 @@ public class ReportServiceImpl implements ReportService {
                 displayName(currentUser) + " đã " + managerDecisionLabel(decision)
                         + " báo cáo của " + displayName(submitter) + "."
         );
-        emitReportReviewed(report);
+        reportNotificationService.managerReviewed(report, submitter, comment);
         return enrich(ReportMapper.toResponse(report));
-    }
-
-    private void emitReportReviewed(ReportEntity report) {
-        notificationEmitter.emit(report.getSubmittedById(), NotificationEventType.REPORT_REVIEWED,
-                "Report reviewed", "Your report status changed to " + report.getStatus().name(),
-                NotificationTargetModule.REPORT, report.getId(), null);
     }
 
     private ReportEntity findReport(Long reportId) {
@@ -712,14 +696,8 @@ public class ReportServiceImpl implements ReportService {
     }
 
     private GroupRole assertCanViewReports(User currentUser, MilestoneEntity milestone) {
-        if (currentUser.hasRole("LAB_MANAGER")) {
-            Laboratory managedLab = laboratoryRepository.findFirstByManagerIdAndDeletedFalse(currentUser.getId())
-                    .orElseThrow(() -> new AccessDeniedException("Lab manager is not assigned to any lab"));
-            if (milestone.getProject().getLab() != null
-                    && managedLab.getId().equals(milestone.getProject().getLab().getId())) {
-                return null;
-            }
-            throw new AccessDeniedException("Cannot access reports from another lab");
+        if (projectAccessService.canManage(currentUser, milestone.getProject())) {
+            return null;
         }
         if (!currentUser.hasRole("STUDENT")) {
             throw new AccessDeniedException("Cannot access progress reports");
@@ -729,16 +707,10 @@ public class ReportServiceImpl implements ReportService {
                 .orElseThrow(() -> new AccessDeniedException("Cannot access reports for this project"));
     }
 
-    private Laboratory assertManagerOwnsLab(User currentUser, Long labId) {
-        if (!currentUser.hasRole("LAB_MANAGER")) {
-            throw new AccessDeniedException("Only laboratory managers may view pending reports");
+    private void assertAlelaNetwork(Long labId) {
+        if (!labContextService.getAlelaNetwork().getId().equals(labId)) {
+            throw new ResourceNotFoundException("Laboratory", labId);
         }
-        Laboratory managedLab = laboratoryRepository.findFirstByManagerIdAndDeletedFalse(currentUser.getId())
-                .orElseThrow(() -> new AccessDeniedException("Lab manager is not assigned to any lab"));
-        if (!managedLab.getId().equals(labId)) {
-            throw new AccessDeniedException("Cannot access reports from another lab");
-        }
-        return managedLab;
     }
 
     private MilestoneEntity findMilestone(Long milestoneId) {
@@ -959,6 +931,8 @@ public class ReportServiceImpl implements ReportService {
                 displayName(currentUser) + " đã cập nhật báo cáo v" + saved.getVersion() + "."
         );
 
+        reportNotificationService.reportReplaced(saved, currentUser,
+                findMilestone(saved.getMilestoneId()).getProject());
         return enrich(ReportMapper.toResponse(saved, currentUser));
     }
 

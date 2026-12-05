@@ -1,124 +1,228 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
-import { Button, EmptyState, ErrorState, LoadingState } from '../../../shared/components';
+import { Button, ConfirmDialog, EmptyState, ErrorState, LoadingState } from '../../../shared/components';
 import { useI18n } from '../../../shared/i18n';
 import {
+  useApproveResearchProject,
   useCreateResearchProject,
+  useDeleteResearchProject,
+  useRejectResearchProject,
   useResearchProjectsByLab,
   useStudentResearchProjectsByLab,
+  useSubmitResearchProject,
   useUpdateResearchProject,
 } from '../hooks';
+import { projectDetailPath, useProjectsBasePath } from '../routes';
 import type { ResearchProject } from '../types';
-import { formatDate, formatPriority, formatProjectStatus, getStatusClass } from '../utils';
 import { CreateResearchProjectModal } from './CreateResearchProjectModal';
+import { ProjectCard } from './ProjectCard';
+import { ProjectPreviewDialog } from './ProjectPreviewDialog';
+import { RejectProjectDialog } from './RejectProjectDialog';
 
 interface ResearchProjectListProps {
   labId: number | null;
   canCreate: boolean;
   mode?: 'manager' | 'student';
+  currentUserId?: number | null;
+  /** Senior Manager: decides submitted projects. */
+  canApprove?: boolean;
+  /** Which projects to list: all of them, only those waiting for approval, or only the ones the user runs. */
+  scope?: 'all' | 'pending' | 'mine';
 }
 
-export function ResearchProjectList({ labId, canCreate, mode = 'manager' }: ResearchProjectListProps) {
-  const { locale, t } = useI18n();
+// A link styled exactly like <Button size="sm" variant="outline"> so the two sit side by side as one family.
+const LINK_BUTTON_CLASS = 'app-button app-button-outline inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--lab-brand-radius)] border px-3 py-1 text-center text-xs font-semibold leading-none transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2';
+
+export function ResearchProjectList({
+  labId,
+  canCreate,
+  mode = 'manager',
+  currentUserId,
+  canApprove = false,
+  scope = 'all',
+}: ResearchProjectListProps) {
+  const { t } = useI18n();
+  const basePath = useProjectsBasePath();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingProject, setEditingProject] = useState<ResearchProject | null>(null);
+  const [rejectingProject, setRejectingProject] = useState<ResearchProject | null>(null);
+  const [approvingProject, setApprovingProject] = useState<ResearchProject | null>(null);
+  const [previewingProject, setPreviewingProject] = useState<ResearchProject | null>(null);
   const managerProjects = useResearchProjectsByLab(mode === 'manager' ? labId : null);
   const studentProjects = useStudentResearchProjectsByLab(mode === 'student' ? labId : null);
-  const { data: projects = [], isError, isLoading, refetch } =
+  const { data: allProjects = [], isError, isLoading, refetch } =
     mode === 'student' ? studentProjects : managerProjects;
+  const projects = allProjects.filter((project) => (
+    scope === 'pending' ? project.approvalStatus === 'PENDING' && project.managerId !== currentUserId
+      : scope === 'mine' ? project.managerId === currentUserId || project.secretaryId === currentUserId
+        : true
+  ));
   const createProject = useCreateResearchProject(labId);
   const updateProject = useUpdateResearchProject(labId);
+  const submitProject = useSubmitResearchProject(labId);
+  const deleteProject = useDeleteResearchProject(labId);
+  const [deletingProject, setDeletingProject] = useState<ResearchProject | null>(null);
+  const approveProject = useApproveResearchProject(labId);
+  const rejectProject = useRejectResearchProject(labId);
+
+  // The approver sees what waits for them first.
+  const sortedProjects = canApprove
+    ? [...projects].sort((a, b) => Number(b.approvalStatus === 'PENDING') - Number(a.approvalStatus === 'PENDING'))
+    : projects;
+
+  const showHeader = mode === 'student' || (canCreate && scope !== 'pending');
+  const gap = showHeader ? 'mt-5' : '';
 
   return (
     <section className="min-w-0 rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h3 className="text-lg font-semibold text-slate-950">{t('research.project.listTitle')}</h3>
+      {showHeader ? (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            {/* The page heading already names the page; the list title is only needed in the member view. */}
+            {mode === 'student' ? <h3 className="text-lg font-semibold text-slate-950">{t('research.project.listTitle')}</h3> : null}
+          </div>
+          {canCreate && scope !== 'pending' ? (
+            <Button onClick={() => setIsCreateOpen(true)}>
+              {t('research.project.createTitle')}
+            </Button>
+          ) : null}
         </div>
-        {canCreate ? (
-          <Button onClick={() => setIsCreateOpen(true)}>
-            {t('research.project.createTitle')}
-          </Button>
-        ) : null}
-      </div>
+      ) : null}
 
       {isLoading ? (
-        <LoadingState className="mt-5">{t('research.project.listLoading')}</LoadingState>
+        <LoadingState className={gap}>{t('research.project.listLoading')}</LoadingState>
       ) : isError ? (
-        <ErrorState className="mt-5" onRetry={() => refetch()}>
+        <ErrorState className={gap} onRetry={() => refetch()}>
           {t('research.project.listLoadFailed')}
         </ErrorState>
       ) : !projects.length ? (
-        <EmptyState className="mt-5">
-          {mode === 'student' ? t('research.project.studentEmpty') : t('research.project.empty')}
+        <EmptyState className={gap}>
+          {mode === 'student'
+            ? t('research.project.studentEmpty')
+            : scope === 'pending' ? t('seniorDash.pendingEmpty')
+              : scope === 'mine' ? t('seniorDash.mineEmpty') : t('research.project.empty')}
         </EmptyState>
       ) : (
-        <div className="mt-5 grid gap-4 lg:grid-cols-2">
-          {projects.map((project) => (
-            <article key={project.id} className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <h4 className="min-w-0 break-words text-base font-semibold text-slate-950 dark:text-white">
-                  {project.code ? `${project.code} - ` : ''}
-                  {project.title}
-                </h4>
-                <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ring-1 ${getStatusClass(project.status)}`}>
-                  {formatProjectStatus(project.status, locale)}
-                </span>
-              </div>
-              <p className="mt-2 break-words text-sm font-medium text-slate-700 dark:text-slate-300">
-                {project.researchDirection ?? t('research.project.noDirection')}
-              </p>
-              <p className="mt-3 break-words text-sm text-slate-600 dark:text-slate-400">
-                {project.objective || project.description || t('research.group.noObjective')}
-              </p>
-              <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
-                <div>
-                  <dt className="font-semibold text-slate-700 dark:text-slate-300">{t('research.project.startDateLabel')}</dt>
-                  <dd className="mt-1 text-slate-600 dark:text-slate-400">{formatDate(project.startDate, locale)}</dd>
-                </div>
-                <div>
-                  <dt className="font-semibold text-slate-700 dark:text-slate-300">{t('research.project.expectedEndDateLabel')}</dt>
-                  <dd className="mt-1 text-slate-600 dark:text-slate-400">{formatDate(project.expectedEndDate ?? project.endDate, locale)}</dd>
-                </div>
-                <div>
-                  <dt className="font-semibold text-slate-700 dark:text-slate-300">{t('research.project.priority')}</dt>
-                  <dd className="mt-1 text-slate-600 dark:text-slate-400">{formatPriority(project.priority, locale)}</dd>
-                </div>
-                <div>
-                  <dt className="font-semibold text-slate-700 dark:text-slate-300">{t('research.project.manager')}</dt>
-                  <dd className="mt-1 text-slate-600 dark:text-slate-400">{project.managerName ?? t('common.notUpdated')}</dd>
-                </div>
-              </dl>
-              <div className="mt-4 flex flex-wrap gap-2">
-                <Link
-                  className="inline-flex h-8 items-center rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                  to={`/app/research/projects/${project.id}`}
-                >
-                  {t('common.viewDetails')}
-                </Link>
-                {mode === 'manager' ? (
-                  <Button onClick={() => setEditingProject(project)} size="sm" variant="outline">
-                    {t('research.project.edit')}
+        <div className={`${gap} grid gap-4 lg:grid-cols-2`}>
+          {sortedProjects.map((project) => {
+            const isOwn = currentUserId != null
+              && (project.managerId === currentUserId || project.secretaryId === currentUserId);
+            // A submitted project of someone else is only previewed by the approver: it has no detail page for them.
+            const previewOnly = canApprove && project.approvalStatus === 'PENDING' && !isOwn;
+            return (
+              <ProjectCard
+                actions={(
+                  <>
+                    {previewOnly ? (
+                      <Button onClick={() => setPreviewingProject(project)} size="sm" variant="outline">
+                        {t('projectReview.preview')}
+                      </Button>
+                    ) : (
+                      <Link className={LINK_BUTTON_CLASS} to={projectDetailPath(basePath, project.id)}>
+                        {t('common.viewDetails')}
+                      </Link>
+                    )}
+                    {/* Only the lead or the secretary of a project edits it; the approver only decides. */}
+                    {isOwn ? (
+                      <Button onClick={() => setEditingProject(project)} size="sm" variant="outline">
+                        {t('research.project.edit')}
+                      </Button>
+                    ) : null}
+                    {mode === 'manager' && project.managerId === currentUserId
+                      && (project.approvalStatus === 'DRAFT' || project.approvalStatus === 'REJECTED') ? (
+                      <Button
+                        loading={submitProject.isPending && submitProject.variables?.projectId === project.id}
+                        onClick={() => submitProject.mutate({ projectId: project.id })}
+                        size="sm"
+                      >
+                        {t('research.project.submit')}
+                      </Button>
+                    ) : null}
+                  </>
+                )}
+                decisions={canApprove && project.approvalStatus === 'PENDING' ? (
+                  <>
+                    <Button onClick={() => setApprovingProject(project)} size="sm" variant="success">
+                      {t('research.project.approve')}
+                    </Button>
+                    <Button onClick={() => setRejectingProject(project)} size="sm" variant="dangerOutline">
+                      {t('research.project.reject')}
+                    </Button>
+                  </>
+                ) : mode === 'manager' && project.managerId === currentUserId
+                  && (project.approvalStatus === 'DRAFT' || project.approvalStatus === 'REJECTED') ? (
+                  // Only the lead may delete, and only before the project was ever approved (the server enforces both).
+                  <Button onClick={() => setDeletingProject(project)} size="sm" variant="dangerOutline">
+                    {t('research.project.delete')}
                   </Button>
-                ) : null}
-              </div>
-            </article>
-          ))}
+                ) : undefined}
+                hideApproval={canApprove && project.managerId === currentUserId}
+                key={project.id}
+                project={project}
+              />
+            );
+          })}
         </div>
       )}
 
-      {canCreate ? (
+      <ProjectPreviewDialog
+        onApprove={(project) => { setPreviewingProject(null); setApprovingProject(project); }}
+        onClose={() => setPreviewingProject(null)}
+        onReject={(project) => { setPreviewingProject(null); setRejectingProject(project); }}
+        project={previewingProject}
+      />
+
+      <ConfirmDialog
+        confirmLabel={t('research.project.approveConfirm')}
+        isOpen={approvingProject !== null}
+        isPending={approveProject.isPending}
+        message={t('research.project.approveMessage', undefined, { title: approvingProject?.title ?? '' })}
+        onCancel={() => setApprovingProject(null)}
+        onConfirm={() => {
+          if (approvingProject) {
+            approveProject.mutate({ projectId: approvingProject.id }, { onSettled: () => setApprovingProject(null) });
+          }
+        }}
+        title={t('research.project.approveTitle')}
+        variant="success"
+      />
+
+      <ConfirmDialog
+        confirmLabel={t('research.project.delete')}
+        isOpen={deletingProject !== null}
+        isPending={deleteProject.isPending}
+        message={t('research.project.deleteMessage', undefined, { title: deletingProject?.title ?? '' })}
+        onCancel={() => setDeletingProject(null)}
+        onConfirm={() => {
+          if (deletingProject) {
+            deleteProject.mutate({ projectId: deletingProject.id }, { onSettled: () => setDeletingProject(null) });
+          }
+        }}
+        title={t('research.project.deleteTitle')}
+        variant="danger"
+      />
+
+      <RejectProjectDialog
+        isPending={rejectProject.isPending}
+        onCancel={() => setRejectingProject(null)}
+        onConfirm={(reason) => {
+          if (rejectingProject) {
+            rejectProject.mutate({ projectId: rejectingProject.id, reason }, { onSettled: () => setRejectingProject(null) });
+          }
+        }}
+        project={rejectingProject}
+      />
+
+      {canCreate || editingProject ? (
         <>
           <CreateResearchProjectModal
-            labId={labId}
             isOpen={isCreateOpen}
             isSubmitting={createProject.isPending}
             onClose={() => setIsCreateOpen(false)}
             onSubmit={(payload) => createProject.mutate(payload, { onSuccess: () => setIsCreateOpen(false) })}
           />
           <CreateResearchProjectModal
-            labId={labId}
             project={editingProject}
             isOpen={Boolean(editingProject)}
             isSubmitting={updateProject.isPending}

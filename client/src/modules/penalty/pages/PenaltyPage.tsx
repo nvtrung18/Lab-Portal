@@ -1,3 +1,6 @@
+import { Scale, ShieldCheck } from 'lucide-react';
+
+import { PageHeader } from '../../../shared/components';
 import { PenaltyItem } from '../components';
 import { useMyPenalties, useSubmitComplaint } from '../hooks';
 import { useI18n } from '../../../shared/i18n';
@@ -32,16 +35,15 @@ export function PenaltyPage() {
 
   return (
     <section className="space-y-4">
-      <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <h1 className="text-xl font-semibold text-slate-950 dark:text-white">{t('penalty.title')}</h1>
-      </div>
+      <PageHeader icon={Scale} title={t('penalty.title')} />
 
       {!penalties.length ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600 shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
-          {t('penalty.empty')}
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-slate-300 px-4 py-12 text-center dark:border-slate-700">
+          <ShieldCheck aria-hidden="true" className="h-8 w-8 text-emerald-500" />
+          <p className="max-w-sm text-sm text-slate-600 dark:text-slate-300">{t('penalty.empty')}</p>
         </div>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="space-y-4">
           {penalties.map((penalty) => (
             <PenaltyItem
               key={penalty.id}

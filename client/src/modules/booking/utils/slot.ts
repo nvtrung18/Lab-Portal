@@ -112,6 +112,40 @@ export function isUsableSlot(slot: { endTime?: string | null; status?: string | 
   return Number.isFinite(endTime) && endTime >= Date.now() && !HIDDEN_SLOT_STATUSES.includes(status);
 }
 
+const slotDateFormat = (locale: Locale) => new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'vi-VN', {
+  day: '2-digit', month: '2-digit', year: 'numeric',
+});
+const slotTimeFormat = (locale: Locale) => new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'vi-VN', {
+  hour: '2-digit', minute: '2-digit', hour12: false,
+});
+
+/** True when both instants fall on the same calendar day in the viewer's time zone. */
+export function isSameSlotDay(start: string, end: string): boolean {
+  const first = new Date(start);
+  const second = new Date(end);
+  return first.getFullYear() === second.getFullYear()
+    && first.getMonth() === second.getMonth()
+    && first.getDate() === second.getDate();
+}
+
+/**
+ * "dd/MM/yyyy HH:mm – HH:mm" for a same-day session, "dd/MM/yyyy HH:mm – dd/MM/yyyy HH:mm" when it
+ * ends on a later day, so an overnight session is never shown as if it ended before it began.
+ */
+export function formatSlotRange(start: string, end: string, locale: Locale = getStoredLocale()): string {
+  const first = new Date(start);
+  const second = new Date(end);
+  if (Number.isNaN(first.getTime()) || Number.isNaN(second.getTime())) {
+    return translate('common.notUpdated', locale);
+  }
+  const date = slotDateFormat(locale);
+  const time = slotTimeFormat(locale);
+  const head = `${date.format(first)} ${time.format(first)}`;
+  return isSameSlotDay(start, end)
+    ? `${head} – ${time.format(second)}`
+    : `${head} – ${date.format(second)} ${time.format(second)}`;
+}
+
 export function isCurrentOrFutureSlot(slot: Pick<LabSlot, 'endTime'>): boolean {
   const endDate = new Date(slot.endTime);
 

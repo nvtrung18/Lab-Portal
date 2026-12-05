@@ -93,8 +93,8 @@ class TaskProposalServiceImplTest {
     @Test
     void listMapsDualGrantVisibilityPageAndCanReviewWithoutWriteSideEffects() {
         Fixture fixture = stubValidScope(GroupRole.LEADER, false);
-        fixture.actor().addRole(new Role("LAB_MANAGER", "Lab manager"));
-        fixture.lab().setManager(fixture.actor());
+        fixture.actor().addRole(new Role("PROJECT_LEAD", "Project lead"));
+        fixture.project().setManager(fixture.actor());
         GroupMemberEntity leaderMembership = GroupMemberEntity.builder()
                 .group(fixture.group())
                 .user(fixture.actor())
@@ -142,7 +142,7 @@ class TaskProposalServiceImplTest {
         PageRequest request = PageRequest.of(0, 20);
         when(taskProposalRepository.findVisibleForActor(
                 fixture.actor().getId(), fixture.project().getId(), null,
-                TaskProposalStatus.PENDING, true, false, request))
+                TaskProposalStatus.PENDING, true, true, request))
                 .thenReturn(new PageImpl<>(List.of(ownPending), request, 1));
 
         var response = service.list(
@@ -153,7 +153,7 @@ class TaskProposalServiceImplTest {
         assertEquals(1, response.totalElements());
         verify(taskProposalRepository).findVisibleForActor(
                 fixture.actor().getId(), fixture.project().getId(), null,
-                TaskProposalStatus.PENDING, true, false, request);
+                TaskProposalStatus.PENDING, true, true, request);
         verify(taskProposalRepository, never()).saveAndFlush(any());
         verifyNoInteractions(taskRepository, auditLogService, proposalNotificationPort);
     }
@@ -162,8 +162,8 @@ class TaskProposalServiceImplTest {
     void listManagerAssignmentRevocationRemovesRowsAndReviewCapabilityOnNextRead() {
         Fixture fixture = stubValidScope(GroupRole.MEMBER, false);
         fixture.actor().getRoles().clear();
-        fixture.actor().addRole(new Role("LAB_MANAGER", "Lab manager"));
-        fixture.lab().setManager(fixture.actor());
+        fixture.actor().addRole(new Role("PROJECT_LEAD", "Project lead"));
+        fixture.project().setManager(fixture.actor());
         TaskProposalEntity pending = listProposal(fixture, 100L, 8L, TaskProposalStatus.PENDING);
         PageRequest request = PageRequest.of(0, 20);
         when(taskProposalRepository.findVisibleForActor(
@@ -173,7 +173,7 @@ class TaskProposalServiceImplTest {
                 .thenReturn(new PageImpl<>(List.of(), request, 0));
 
         var beforeRevocation = service.list(fixture.project().getId(), null, null, 0, 20);
-        fixture.lab().setManager(null);
+        fixture.project().setManager(null);
         var afterRevocation = service.list(fixture.project().getId(), null, null, 0, 20);
 
         assertTrue(beforeRevocation.content().getFirst().canReview());
@@ -210,7 +210,7 @@ class TaskProposalServiceImplTest {
         corrupt.setPayloadJson(payloadJson);
         PageRequest request = PageRequest.of(0, 20);
         when(taskProposalRepository.findVisibleForActor(
-                fixture.actor().getId(), null, null, null, true, false, request))
+                fixture.actor().getId(), null, null, null, true, true, request))
                 .thenReturn(new PageImpl<>(List.of(corrupt), request, 1));
 
         RuntimeException failure = assertThrows(
@@ -269,7 +269,7 @@ class TaskProposalServiceImplTest {
                 .thenReturn(List.of(membership));
         when(taskProposalRepository.findVisibleForActor(
                 fixture.actor().getId(), fixture.project().getId(), fixture.group().getId(),
-                null, true, false, PageRequest.of(0, 20)))
+                null, true, true, PageRequest.of(0, 20)))
                 .thenReturn(new PageImpl<>(List.of(proposal), PageRequest.of(0, 20), 1));
 
         var response = service.list(fixture.project().getId(), fixture.group().getId(), null, 0, 20);
@@ -364,8 +364,8 @@ class TaskProposalServiceImplTest {
     void submissionDeduplicatesAndSortsExactGroupLeadersAndUsableRoleQualifiedManager() {
         Fixture fixture = stubValidScope(GroupRole.MEMBER, false);
         User manager = usableUser(11L, "manager");
-        manager.addRole(new Role("LAB_MANAGER", "Lab manager"));
-        fixture.lab().setManager(manager);
+        manager.addRole(new Role("PROJECT_LEAD", "Project lead"));
+        fixture.project().setManager(manager);
         when(groupMemberRepository.findActiveLeaderUserIdsForProposalNotification(
                 fixture.group().getId())).thenReturn(List.of(12L, manager.getId()));
         when(taskProposalRepository.saveAndFlush(any()))
@@ -384,10 +384,9 @@ class TaskProposalServiceImplTest {
     }
 
     @Test
-    void submissionExcludesUnusableOrUnqualifiedManagerAndStillPublishesEmptyRecipients() {
+    void submissionWithoutAProjectLeadStillPublishesEmptyRecipients() {
         Fixture fixture = stubValidScope(GroupRole.MEMBER, false);
-        User manager = usableUser(11L, "manager");
-        fixture.lab().setManager(manager);
+        fixture.project().setManager(null);
         when(taskProposalRepository.saveAndFlush(any()))
                 .thenAnswer(invocation -> saved(invocation.getArgument(0)));
 
@@ -404,14 +403,14 @@ class TaskProposalServiceImplTest {
     void submissionExcludesUnusableRoleQualifiedManager(String state) {
         Fixture fixture = stubValidScope(GroupRole.MEMBER, false);
         User manager = usableUser(11L, "manager");
-        manager.addRole(new Role("LAB_MANAGER", "Lab manager"));
+        manager.addRole(new Role("PROJECT_LEAD", "Project lead"));
         switch (state) {
             case "inactive" -> manager.setActive(false);
             case "deleted" -> manager.setDeleted(true);
             case "suspended" -> manager.setStatus(UserStatus.SUSPENDED);
             default -> throw new AssertionError("Unexpected manager state: " + state);
         }
-        fixture.lab().setManager(manager);
+        fixture.project().setManager(manager);
         when(taskProposalRepository.saveAndFlush(any()))
                 .thenAnswer(invocation -> saved(invocation.getArgument(0)));
 
@@ -1056,8 +1055,6 @@ class TaskProposalServiceImplTest {
         assertNull(fixture.proposal().getReason());
         assertEquals(fixture.freshActor().getId(), response.getReviewedById());
         assertEquals(502L, response.getCreatedTask().getId());
-        verify(laboratoryRepository).findManagedByIdForStatusAuthorization(
-                fixture.lab().getId(), fixture.freshActor().getId());
         verify(taskProposalRepository, times(1))
                 .saveAndFlush(fixture.proposal());
         verify(auditLogService, times(1)).log(
@@ -1088,8 +1085,6 @@ class TaskProposalServiceImplTest {
         assertEquals(fixture.freshActor().getId(), response.getReviewedById());
         assertNull(response.getCreatedTask());
         assertEquals("Not aligned with the milestone", response.getReason());
-        verify(laboratoryRepository).findManagedByIdForStatusAuthorization(
-                fixture.lab().getId(), fixture.freshActor().getId());
         verify(taskProposalRepository, times(1))
                 .saveAndFlush(fixture.proposal());
         verifyNoInteractions(taskRepository);
@@ -1141,9 +1136,7 @@ class TaskProposalServiceImplTest {
     @Test
     void managerRoleWithoutAuthoritativeManagedLabCannotReject() {
         ReviewFixture fixture = stubReviewScope(true, TaskProposalStatus.PENDING);
-        when(laboratoryRepository.findManagedByIdForStatusAuthorization(
-                fixture.lab().getId(), fixture.freshActor().getId()))
-                .thenReturn(Optional.empty());
+        fixture.project().setManager(null);
         RejectTaskProposalRequest request = new RejectTaskProposalRequest();
         request.setReason("Out of scope");
 
@@ -1152,8 +1145,6 @@ class TaskProposalServiceImplTest {
                 () -> service.reject(fixture.proposal().getId(), request)
         );
 
-        verify(laboratoryRepository).findManagedByIdForStatusAuthorization(
-                fixture.lab().getId(), fixture.freshActor().getId());
         verify(groupMemberRepository).findActiveForStatusAuthorization(
                 fixture.group().getId(), fixture.freshActor().getId());
         assertNoReviewWrites(fixture, TaskProposalStatus.PENDING);
@@ -1162,9 +1153,7 @@ class TaskProposalServiceImplTest {
     @Test
     void dualCapabilityActorFallsBackToLeaderWhenManagerScopeIsInvalid() {
         ReviewFixture fixture = stubReviewScope(true, TaskProposalStatus.PENDING);
-        when(laboratoryRepository.findManagedByIdForStatusAuthorization(
-                fixture.lab().getId(), fixture.freshActor().getId()))
-                .thenReturn(Optional.empty());
+        fixture.project().setManager(null);
         GroupMemberEntity membership = GroupMemberEntity.builder()
                 .group(fixture.group())
                 .user(fixture.freshActor())
@@ -1187,8 +1176,6 @@ class TaskProposalServiceImplTest {
 
         assertEquals(TaskProposalStatus.APPROVED, response.getStatus());
         assertEquals(fixture.freshActor().getId(), response.getReviewedById());
-        verify(laboratoryRepository).findManagedByIdForStatusAuthorization(
-                fixture.lab().getId(), fixture.freshActor().getId());
         verify(groupMemberRepository).findActiveForStatusAuthorization(
                 fixture.group().getId(), fixture.freshActor().getId());
         verify(taskRepository, times(1)).saveAndFlush(any());
@@ -1202,7 +1189,7 @@ class TaskProposalServiceImplTest {
     void staleAttachedActorIsClearedAndFreshLockedRoleControlsAuthorization() {
         ReviewFixture fixture = stubReviewScope(false, TaskProposalStatus.PENDING);
         User staleActor = fixture.initialActor();
-        staleActor.addRole(new Role("LAB_MANAGER", "Lab manager"));
+        staleActor.addRole(new Role("PROJECT_LEAD", "Project lead"));
         fixture.freshActor().getRoles().clear();
         when(groupMemberRepository.findActiveForStatusAuthorization(
                 fixture.group().getId(), fixture.freshActor().getId()))
@@ -1329,6 +1316,10 @@ class TaskProposalServiceImplTest {
                 projectRepository,
                 groupRepository,
                 laboratoryRepository,
+                new com.web.labportalbackend.research.security.ProjectAccessService(
+                        org.mockito.Mockito.mock(com.web.labportalbackend.research.repository.ProjectMemberRepository.class),
+                        groupMemberRepository,
+                        new com.web.labportalbackend.auth.security.SystemAccessService()),
                 groupMemberRepository,
                 milestoneRepository,
                 taskRepository,
@@ -1394,16 +1385,16 @@ class TaskProposalServiceImplTest {
         User initialActor = actor();
         User freshActor = actor();
         if (manager) {
-            initialActor.addRole(new Role("LAB_MANAGER", "Lab manager"));
-            freshActor.addRole(new Role("LAB_MANAGER", "Lab manager"));
+            initialActor.addRole(new Role("PROJECT_LEAD", "Project lead"));
+            freshActor.addRole(new Role("PROJECT_LEAD", "Project lead"));
         }
 
         Laboratory lab = new Laboratory();
         lab.setId(10L);
-        lab.setManager(manager ? freshActor : null);
         ProjectEntity project = ProjectEntity.builder()
                 .lab(lab)
                 .title("Project")
+                .manager(manager ? freshActor : null)
                 .build();
         project.setId(20L);
         GroupEntity group = GroupEntity.builder()
@@ -1449,11 +1440,7 @@ class TaskProposalServiceImplTest {
                 .thenReturn(Optional.of(group));
         when(laboratoryRepository.findByIdForStatusAuthorization(lab.getId()))
                 .thenReturn(Optional.of(lab));
-        if (manager) {
-            when(laboratoryRepository.findManagedByIdForStatusAuthorization(
-                    lab.getId(), freshActor.getId()))
-                    .thenReturn(Optional.of(lab));
-        } else {
+        if (!manager) {
             when(groupMemberRepository.findActiveForStatusAuthorization(
                     group.getId(), freshActor.getId()))
                     .thenReturn(Optional.of(membership));

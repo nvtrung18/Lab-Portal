@@ -1,8 +1,11 @@
+import { CalendarDays, Clock3 } from 'lucide-react';
+
 import type { LabSlot } from '../types';
 import type { BookingResponse } from '../api';
-import { getBookingStatusLabel, getSlotStatusLabel, isCancellableBooking } from '../utils';
+import { getBookingStatusLabel, getSlotStatusLabel, isCancellableBooking, isSameSlotDay } from '../utils';
 import { translate, useI18n } from '../../../shared/i18n';
-import { Button } from '../../../shared/components';
+import { Badge, Button, type BadgeVariant } from '../../../shared/components';
+import { ProgressBar } from '../../research/components/DetailKit';
 
 interface SlotCardProps {
   slot: LabSlot;
@@ -17,15 +20,15 @@ interface SlotCardProps {
   historical?: boolean;
 }
 
-const badgeStyles: Record<string, string> = {
-  AVAILABLE: 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-800',
-  FULL: 'bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:ring-rose-800',
-  CLOSED: 'bg-slate-100 text-slate-700 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700',
-  INACTIVE: 'bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800',
-  MAINTENANCE: 'bg-orange-50 text-orange-700 ring-orange-200 dark:bg-orange-950/50 dark:text-orange-300 dark:ring-orange-800',
-  IN_PROGRESS: 'bg-blue-50 text-blue-700 ring-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:ring-blue-800',
-  EXPIRED: 'bg-slate-100 text-slate-600 ring-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:ring-slate-700',
-  CANCELLED: 'bg-red-50 text-red-700 ring-red-200 dark:bg-red-950/50 dark:text-red-300 dark:ring-red-800',
+const STATUS_VARIANT: Record<string, BadgeVariant> = {
+  AVAILABLE: 'success',
+  FULL: 'danger',
+  CLOSED: 'neutral',
+  INACTIVE: 'warning',
+  MAINTENANCE: 'warning',
+  IN_PROGRESS: 'info',
+  EXPIRED: 'neutral',
+  CANCELLED: 'danger',
 };
 
 function formatDate(value: string, locale: 'vi' | 'en') {
@@ -36,6 +39,7 @@ function formatDate(value: string, locale: 'vi' | 'en') {
   }
 
   return new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'vi-VN', {
+    weekday: 'short',
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
@@ -61,6 +65,15 @@ function isPastSlot(slot: LabSlot) {
   return !Number.isNaN(start.getTime()) && start.getTime() <= Date.now();
 }
 
+function Figure({ label, value }: { label: string; value: number | string }) {
+  return (
+    <div className="min-w-0 rounded-lg bg-slate-50 px-2 py-2 text-center dark:bg-slate-800/50">
+      <dd className="text-lg font-semibold tabular-nums text-slate-950 dark:text-white">{value}</dd>
+      <dt className="mt-0.5 text-[11px] leading-tight text-slate-500 dark:text-slate-400">{label}</dt>
+    </div>
+  );
+}
+
 export function SlotCard({
   slot,
   showLabName = false,
@@ -74,7 +87,6 @@ export function SlotCard({
   historical = false,
 }: SlotCardProps) {
   const { locale, t } = useI18n();
-  const badgeClass = badgeStyles[slot.status] ?? 'bg-slate-100 text-slate-700 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700';
   const canRegister =
     mode === 'student' &&
     !userBooking &&
@@ -89,106 +101,88 @@ export function SlotCard({
     !historical &&
     slot.status !== 'CANCELLED' &&
     !isPastSlot(slot);
+  const fill = slot.hasBookedCount && slot.capacity > 0 ? (slot.approvedCount / slot.capacity) * 100 : null;
 
   return (
-    <article className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+    <article className="app-surface-elevated flex min-w-0 flex-col rounded-2xl p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm font-medium text-slate-500 dark:text-slate-400">{formatDate(slot.startTime, locale)}</p>
-          <h3 className="mt-1 text-base font-semibold text-slate-950 dark:text-white sm:text-lg">
-            {formatTime(slot.startTime, locale)} - {formatTime(slot.endTime, locale)}
+          <p className="flex items-center gap-1.5 text-sm font-medium text-slate-500 dark:text-slate-400">
+            <CalendarDays aria-hidden="true" className="h-4 w-4" />
+            {isSameSlotDay(slot.startTime, slot.endTime)
+              ? formatDate(slot.startTime, locale)
+              : `${formatDate(slot.startTime, locale)} – ${formatDate(slot.endTime, locale)}`}
+          </p>
+          <h3 className="mt-1.5 flex items-center gap-2 text-2xl font-semibold tabular-nums tracking-tight text-slate-950 dark:text-white">
+            <Clock3 aria-hidden="true" className="h-5 w-5 text-teal-600 dark:text-teal-300" />
+            {formatTime(slot.startTime, locale)} – {formatTime(slot.endTime, locale)}
           </h3>
           {showLabName && slot.labName ? (
             <p className="mt-1 break-words text-sm text-slate-600 dark:text-slate-300">{slot.labName}</p>
           ) : null}
         </div>
-        <span
-          className={[
-            'inline-flex w-fit shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ring-1',
-            badgeClass,
-          ].join(' ')}
-        >
-          {getSlotStatusLabel(slot.status, locale)}
-        </span>
+        <Badge variant={STATUS_VARIANT[slot.status] ?? 'neutral'}>{getSlotStatusLabel(slot.status, locale)}</Badge>
       </div>
 
-      <dl className="mt-5 grid grid-cols-2 gap-4 text-sm">
-        <div>
-          <dt className="text-slate-500 dark:text-slate-400">{t('slot.capacity')}</dt>
-          <dd className="mt-1 font-semibold text-slate-950 dark:text-slate-100">{slot.capacity}</dd>
+      {fill !== null ? (
+        <div className="mt-4">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-medium text-slate-500 dark:text-slate-400">{t('slot.approved')}</span>
+            <span className="font-semibold tabular-nums text-slate-800 dark:text-slate-200">{slot.approvedCount}/{slot.capacity}</span>
+          </div>
+          <ProgressBar className="mt-1.5" value={fill} />
         </div>
-        {slot.hasBookedCount ? (
-          <div>
-            <dt className="text-slate-500 dark:text-slate-400">{t('slot.approved')}</dt>
-            <dd className="mt-1 font-semibold text-slate-950 dark:text-slate-100">{slot.approvedCount}</dd>
-          </div>
-        ) : null}
-        {slot.hasBookedCount ? (
-          <div>
-            <dt className="text-slate-500 dark:text-slate-400">{t('slot.checkedIn')}</dt>
-            <dd className="mt-1 font-semibold text-slate-950 dark:text-slate-100">{slot.checkedInCount}</dd>
-          </div>
-        ) : null}
-        {slot.remainingCapacity !== null ? (
-          <div>
-            <dt className="text-slate-500 dark:text-slate-400">{t('slot.remaining')}</dt>
-            <dd className="mt-1 font-semibold text-slate-950 dark:text-slate-100">{slot.remainingCapacity}</dd>
-          </div>
-        ) : null}
-        <div>
-          <dt className="text-slate-500 dark:text-slate-400">{t('slot.statusLabel')}</dt>
-          <dd className="mt-1 font-semibold text-slate-950 dark:text-slate-100">{getSlotStatusLabel(slot.status, locale)}</dd>
-        </div>
+      ) : null}
+
+      <dl className={`mt-4 grid gap-2 ${slot.hasBookedCount ? 'grid-cols-4' : 'grid-cols-2'}`}>
+        <Figure label={t('slot.capacity')} value={slot.capacity} />
+        {slot.hasBookedCount ? <Figure label={t('slot.approved')} value={slot.approvedCount} /> : null}
+        {slot.hasBookedCount ? <Figure label={t('slot.checkedIn')} value={slot.checkedInCount} /> : null}
+        {slot.remainingCapacity !== null ? <Figure label={t('slot.remaining')} value={slot.remainingCapacity} /> : null}
       </dl>
 
       {mode === 'student' ? (
-        <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-800">
-          {userBooking ? (
-            <div className="flex flex-col gap-3">
-              <span className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                {getBookingStatusLabel(userBooking.status, locale)}
-              </span>
-              {canCancelBooking ? (
-                <Button
-                  variant="danger"
-                  className="w-full"
-                  disabled={isMutating}
-                  onClick={() => onCancelBooking?.(userBooking)}
-                >
-                  {t('bookings.cancel')}
-                </Button>
-              ) : null}
-            </div>
-          ) : (
-            <Button
-              className="w-full"
-              disabled={!canRegister || isMutating}
-              onClick={() => onRegister?.(slot)}
-            >
-              {t('slot.register')}
-            </Button>
-          )}
+        <div className="mt-auto pt-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4 dark:border-slate-700">
+            {userBooking ? (
+              <>
+                <Badge variant="info">{getBookingStatusLabel(userBooking.status, locale)}</Badge>
+                {canCancelBooking ? (
+                  <Button
+                    variant="dangerOutline"
+                    size="sm"
+                    disabled={isMutating}
+                    onClick={() => onCancelBooking?.(userBooking)}
+                  >
+                    {t('bookings.cancel')}
+                  </Button>
+                ) : null}
+              </>
+            ) : (
+              <Button
+                className="w-full"
+                disabled={!canRegister || isMutating}
+                onClick={() => onRegister?.(slot)}
+              >
+                {t('slot.register')}
+              </Button>
+            )}
+          </div>
         </div>
       ) : null}
 
       {mode === 'manager' ? (
-        <div className="mt-5 flex flex-col gap-2 border-t border-slate-200 pt-4 dark:border-slate-800 sm:flex-row">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => onViewDetail?.(slot)}
-          >
-            {t('common.viewDetails')}
-          </Button>
-          {canCancelSlot ? (
-            <Button
-              variant="danger"
-              size="sm"
-              onClick={() => onCancelSlot?.(slot)}
-            >
-              {t('slot.cancel')}
+        <div className="mt-auto pt-5">
+          <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-4 dark:border-slate-700">
+            <Button className="!min-w-24" variant="outline" size="sm" onClick={() => onViewDetail?.(slot)}>
+              {t('common.viewDetails')}
             </Button>
-          ) : null}
+            {canCancelSlot ? (
+              <Button className="!min-w-24" variant="dangerOutline" size="sm" onClick={() => onCancelSlot?.(slot)}>
+                {t('slot.cancel')}
+              </Button>
+            ) : null}
+          </div>
         </div>
       ) : null}
     </article>

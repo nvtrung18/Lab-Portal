@@ -31,6 +31,7 @@ public interface GroupRepository extends JpaRepository<GroupEntity, Long> {
               AND EXISTS (SELECT r.id FROM User roleActor JOIN roleActor.roles r
                           WHERE roleActor.id = :actorId AND r.name = :selectedRoleName)
               AND ((:selectedRoleName = 'LAB_MANAGER' AND l.manager.id = :actorId)
+                   OR (:selectedRoleName = 'STUDENT' AND (p.manager.id = :actorId OR p.secretary.id = :actorId))
                    OR (:selectedRoleName = 'STUDENT' AND EXISTS (
                        SELECT gm.id FROM GroupMemberEntity gm
                        WHERE gm.group.id = g.id AND gm.user.id = :actorId
@@ -84,6 +85,9 @@ public interface GroupRepository extends JpaRepository<GroupEntity, Long> {
               AND EXISTS (SELECT r.id FROM User roleActor JOIN roleActor.roles r
                           WHERE roleActor.id = :actorId AND r.name = :selectedRoleName)
               AND ((:selectedRoleName = 'LAB_MANAGER' AND l.manager.id = :actorId)
+                   OR (:selectedRoleName = 'STUDENT' AND EXISTS (SELECT lp.id FROM ProjectEntity lp
+                                                                  WHERE lp.id = :projectId
+                                                                    AND (lp.manager.id = :actorId OR lp.secretary.id = :actorId)))
                    OR (:selectedRoleName = 'STUDENT' AND gm.id IS NOT NULL))
               AND EXISTS (SELECT a.id FROM User a WHERE a.id = :actorId AND a.active = true
                           AND a.deleted = false AND a.status = com.web.labportalbackend.common.enums.UserStatus.ACTIVE)
@@ -108,6 +112,9 @@ public interface GroupRepository extends JpaRepository<GroupEntity, Long> {
               AND EXISTS (SELECT r.id FROM User roleActor JOIN roleActor.roles r
                           WHERE roleActor.id = :actorId AND r.name = :selectedRoleName)
               AND ((:selectedRoleName = 'LAB_MANAGER' AND l.manager.id = :actorId)
+                   OR (:selectedRoleName = 'STUDENT' AND EXISTS (SELECT lp.id FROM ProjectEntity lp
+                                                                  WHERE lp.id = :projectId
+                                                                    AND (lp.manager.id = :actorId OR lp.secretary.id = :actorId)))
                    OR (:selectedRoleName = 'STUDENT' AND gm.id IS NOT NULL))
               AND EXISTS (SELECT a.id FROM User a WHERE a.id = :actorId AND a.active = true
                           AND a.deleted = false AND a.status = com.web.labportalbackend.common.enums.UserStatus.ACTIVE)

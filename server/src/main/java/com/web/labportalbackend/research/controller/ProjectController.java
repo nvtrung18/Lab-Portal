@@ -1,8 +1,9 @@
 package com.web.labportalbackend.research.controller;
 
 import com.web.labportalbackend.common.dto.Response;
-import com.web.labportalbackend.research.dto.request.CreateProjectRequest;
 import com.web.labportalbackend.research.dto.request.CreateResearchProjectRequest;
+import com.web.labportalbackend.research.dto.request.RejectProjectRequest;
+import com.web.labportalbackend.research.dto.response.ProjectCatalogResponse;
 import com.web.labportalbackend.research.dto.response.ProjectDetailResponse;
 import com.web.labportalbackend.research.dto.response.ProjectResponse;
 import com.web.labportalbackend.research.service.ProjectService;
@@ -23,19 +24,38 @@ import java.util.List;
 public class ProjectController {
 
     private final ProjectService projectService;
+    private final com.web.labportalbackend.research.service.ProjectMembershipService projectMembershipService;
+
+    @GetMapping("/research-projects")
+    @Operation(summary = "Get the research projects the current user may see")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<Response<List<ProjectResponse>>> getVisibleProjects() {
+        return ResponseEntity.ok(
+                Response.ok("Research projects retrieved successfully", projectService.getVisibleProjects())
+        );
+    }
 
     @GetMapping("/labs/{labId}/research-projects")
-    @Operation(summary = "Get research projects by lab")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER', 'STUDENT')")
+    @Operation(summary = "Get research projects of ALELA Network")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<List<ProjectResponse>>> getByLab(@PathVariable Long labId) {
         return ResponseEntity.ok(
                 Response.ok("Research projects retrieved successfully", projectService.getByLab(labId))
         );
     }
 
+    @GetMapping("/research-projects/catalog")
+    @Operation(summary = "Get approved projects that guests may apply to")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<Response<List<ProjectCatalogResponse>>> getCatalog() {
+        return ResponseEntity.ok(Response.ok("Project catalog retrieved successfully", projectService.getCatalog()));
+    }
+
     @PostMapping("/research-projects")
-    @Operation(summary = "Create research project")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @Operation(summary = "Create research project",
+            description = "Project Manager or Facility Manager creates a draft to submit for approval; "
+                    + "Senior Manager creates an already approved project")
+    @PreAuthorize("hasAnyRole('PROJECT_LEAD', 'PROJECT_APPROVER', 'FACILITY_MANAGER')")
     public ResponseEntity<Response<ProjectResponse>> createResearchProject(
             @Valid @RequestBody CreateResearchProjectRequest request
     ) {
@@ -44,8 +64,10 @@ public class ProjectController {
     }
 
     @PutMapping("/research-projects/{id}")
-    @Operation(summary = "Update research project")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @Operation(summary = "Update research project",
+            description = "Project lead or secretary. Editing the content of an approved project sends it back to approval, "
+                    + "except for a project led by the Senior Manager, which never needs approval.")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<ProjectResponse>> updateResearchProject(
             @PathVariable Long id,
             @Valid @RequestBody CreateResearchProjectRequest request
@@ -55,19 +77,62 @@ public class ProjectController {
         );
     }
 
-    @PostMapping("/projects")
-    @Operation(summary = "Create project")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
-    public ResponseEntity<Response<ProjectResponse>> createProject(
-            @Valid @RequestBody CreateProjectRequest request
+    @PostMapping("/research-projects/{id}/submit")
+    @Operation(summary = "Submit a project for approval", description = "Project lead only; the secretary cannot submit")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<Response<ProjectResponse>> submit(@PathVariable Long id) {
+        return ResponseEntity.ok(Response.ok("Research project submitted for approval", projectService.submit(id)));
+    }
+
+    @DeleteMapping("/research-projects/{id}")
+    @Operation(summary = "Delete a project that was never approved",
+            description = "Project lead only; only a draft or rejected project that was never approved")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<Response<Void>> deleteResearchProject(@PathVariable Long id) {
+        projectService.delete(id);
+        return ResponseEntity.ok(Response.ok("Research project deleted", null));
+    }
+
+    @PostMapping("/research-projects/{id}/approve")
+    @Operation(summary = "Approve a submitted project", description = "Senior Manager only")
+    @PreAuthorize("hasRole('PROJECT_APPROVER')")
+    public ResponseEntity<Response<ProjectResponse>> approve(@PathVariable Long id) {
+        return ResponseEntity.ok(Response.ok("Research project approved", projectService.approve(id)));
+    }
+
+    @PostMapping("/research-projects/{id}/reject")
+    @Operation(summary = "Reject a submitted project", description = "Senior Manager only; a reason is required")
+    @PreAuthorize("hasRole('PROJECT_APPROVER')")
+    public ResponseEntity<Response<ProjectResponse>> reject(
+            @PathVariable Long id,
+            @Valid @RequestBody RejectProjectRequest request
     ) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(Response.ok("Project created successfully", projectService.createProject(request)));
+        return ResponseEntity.ok(Response.ok("Research project rejected", projectService.reject(id, request)));
+    }
+
+    @GetMapping("/research-projects/{id}/members")
+    @Operation(summary = "List the members of a project", description = "Anyone who may view the project")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<Response<List<com.web.labportalbackend.research.dto.response.ProjectMemberResponse>>> listMembers(
+            @PathVariable Long id) {
+        return ResponseEntity.ok(Response.ok("Project members retrieved", projectMembershipService.listMembers(id)));
+    }
+
+    @DeleteMapping("/research-projects/{id}/members/{userId}")
+    @Operation(summary = "Remove a member from a project",
+            description = "Project lead or secretary. A successor is mandatory and inherits the member's group roles and open tasks.")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<Response<Void>> removeMember(
+            @PathVariable Long id,
+            @PathVariable Long userId,
+            @RequestParam Long successorUserId) {
+        projectMembershipService.removeMember(id, userId, successorUserId);
+        return ResponseEntity.ok(Response.ok("Project member removed", null));
     }
 
     @GetMapping("/groups/{id}/projects")
     @Operation(summary = "Get projects by group")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER', 'STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<List<ProjectResponse>>> getByGroup(@PathVariable Long id) {
         return ResponseEntity.ok(
                 Response.ok("Projects retrieved successfully", projectService.getByGroup(id))
@@ -76,7 +141,7 @@ public class ProjectController {
 
     @GetMapping("/projects/{id}")
     @Operation(summary = "Get project detail")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER', 'STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<ProjectDetailResponse>> getDetail(@PathVariable Long id) {
         return ResponseEntity.ok(
                 Response.ok("Project detail retrieved successfully", projectService.getDetail(id))
@@ -85,7 +150,7 @@ public class ProjectController {
 
     @GetMapping("/research-projects/{id}")
     @Operation(summary = "Get research project detail")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER', 'STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<ProjectDetailResponse>> getResearchProjectDetail(@PathVariable Long id) {
         return ResponseEntity.ok(
                 Response.ok("Research project detail retrieved successfully", projectService.getDetail(id))

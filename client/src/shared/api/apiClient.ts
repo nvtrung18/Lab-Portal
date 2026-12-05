@@ -18,11 +18,21 @@ export interface StoredUser {
   email: string;
   roles: string[];
   memberships?: UserMembership[];
+  /** True when the user leads, assists or belongs to an approved project (Member); false for a Guest. */
+  member?: boolean;
+  projectMemberships?: UserProjectMembership[];
   researchGroupMemberships?: UserResearchGroupMembership[];
   groupMemberships?: UserResearchGroupMembership[];
   researchGroups?: UserResearchGroupMembership[];
   managedLab?: ManagedLab | null;
   managedLabId?: number | null;
+}
+
+export interface UserProjectMembership {
+  projectId: number;
+  projectTitle: string;
+  role: 'LEAD' | 'SECRETARY' | 'MEMBER';
+  approved: boolean;
 }
 
 export interface UserMembership {

@@ -1,13 +1,23 @@
 import { Activity, Bot, ScanFace } from 'lucide-react';
 import { FormEvent, useDeferredValue, useMemo, useState } from 'react';
 
-import { getStoredRole } from '../../../shared/api';
-import { Button, EmptyState, ErrorState, ResponsiveTable } from '../../../shared/components';
+import { getStoredUser } from '../../../shared/api';
+import { normalizeRoles } from '../../../shared/auth/permissions';
+import { Badge, Button, EmptyState, ErrorState, PageHeader, ResponsiveTable, type BadgeVariant } from '../../../shared/components';
+import { ADMIN } from '../../../shared/constants/roles';
 import { translate, useI18n, type Locale } from '../../../shared/i18n';
 import { useOperationalLogs } from '../hooks';
 import type { OperationalFilters, OperationalLogItem, OperationalLogKind } from '../types';
 
-interface DisplayRow { id: number; createdAt: string; actor: string; scope: string; event: string; outcome: string; detail: string; }
+interface DisplayRow { id: number; createdAt: string; actor: string; scope: string; event: string; outcome: string; outcomeRaw: string; detail: string; }
+
+/** Màu huy hiệu theo giá trị gốc (không phụ thuộc ngôn ngữ hiển thị). */
+function outcomeTone(raw: string): BadgeVariant {
+  if (['SUCCESS', 'EXECUTED'].includes(raw)) return 'success';
+  if (['FAILED', 'DENIED', 'REJECTED'].includes(raw)) return 'danger';
+  if (['PENDING', 'EDITED', 'NOT_REQUESTED'].includes(raw)) return 'warning';
+  return 'neutral';
+}
 
 const assistantKeys: Record<string, string> = {
   ADMIN_ASSISTANT: 'assistant.admin',
@@ -66,20 +76,20 @@ function failureLabel(value: string | null, locale: Locale) {
 function displayRow(kind: OperationalLogKind, item: OperationalLogItem, locale: Locale): DisplayRow {
   if (kind === 'ai-usage' && 'promptTokens' in item) return {
     id: item.id, createdAt: item.createdAt, actor: `${translate('common.user', locale)} #${item.userId}`,
-    scope: item.labId ? `${translate('lab.label', locale)} #${item.labId}` : item.module === 'admin' || item.module === 'lab' || item.module === 'research'
+    scope: item.labId ? `${translate('operations.facility', locale)} #${item.labId}` : item.module === 'admin' || item.module === 'lab' || item.module === 'research'
       ? translate(`assistant.${item.module}`, locale) : item.module,
-    event: enumLabel(item.assistantKey, assistantKeys, locale), outcome: enumLabel(item.status, statusKeys, locale),
+    event: enumLabel(item.assistantKey, assistantKeys, locale), outcome: enumLabel(item.status, statusKeys, locale), outcomeRaw: item.status,
     detail: `${item.promptTokens + item.completionTokens} ${translate('operations.tokens', locale)}${item.errorRecorded ? ` · ${translate('operations.hasError', locale)}` : ''}`,
   };
   if (kind === 'ai-actions' && 'actionType' in item) return {
     id: item.id, createdAt: item.createdAt, actor: `${translate('common.user', locale)} #${item.requestedById}`,
     scope: `${enumLabel(item.resourceType, resourceKeys, locale)} #${item.resourceId}`,
     event: item.actionType === 'CREATE_LAB_SHIFT' ? translate('operations.action.createLabShift', locale) : item.actionType,
-    outcome: enumLabel(item.status, statusKeys, locale),
+    outcome: enumLabel(item.status, statusKeys, locale), outcomeRaw: item.status,
     detail: `${translate('operations.execution', locale)}: ${enumLabel(item.executionStatus, statusKeys, locale)}`,
   };
   const face = item as Extract<OperationalLogItem, { bookingId: number }>;
-  return { id: face.id, createdAt: face.createdAt, actor: face.studentName ?? `${translate('common.user', locale)} #${face.userId}`, scope: `${translate('lab.label', locale)} #${face.labId}`, event: `${translate('operations.faceRecognition', locale)} · ${translate('operations.booking', locale)} #${face.bookingId}`, outcome: resultLabel(face.result, locale), detail: failureLabel(face.failureReason, locale) };
+  return { id: face.id, createdAt: face.createdAt, actor: face.studentName ?? `${translate('common.user', locale)} #${face.userId}`, scope: `${translate('operations.facility', locale)} #${face.labId}`, event: `${translate('operations.faceRecognition', locale)} · ${translate('operations.booking', locale)} #${face.bookingId}`, outcome: resultLabel(face.result, locale), outcomeRaw: face.result, detail: failureLabel(face.failureReason, locale) };
 }
 
 const tabs: Array<{ kind: OperationalLogKind; labelKey: string }> = [
@@ -88,7 +98,8 @@ const tabs: Array<{ kind: OperationalLogKind; labelKey: string }> = [
 
 export function OperationalLogsPage() {
   const { locale, t } = useI18n();
-  const isAdmin = getStoredRole()?.replace(/^ROLE_/, '') === 'ADMIN';
+  // Dùng danh sách vai trò đầy đủ: tài khoản vừa là Admin vừa là Trưởng phòng thí nghiệm không được mất tab Trợ lý AI.
+  const isAdmin = normalizeRoles(getStoredUser()?.roles).includes(ADMIN);
   const availableTabs = isAdmin ? tabs : tabs.filter((tab) => tab.kind === 'face-checkins');
   const [kind, setKind] = useState<OperationalLogKind>(availableTabs[0].kind);
   const [page, setPage] = useState(0);
@@ -117,8 +128,8 @@ export function OperationalLogsPage() {
 
   return (
     <section className="mx-auto max-w-7xl">
-      <header className="mb-5"><p className="flex items-center gap-2 text-sm font-semibold tracking-normal text-slate-500 dark:text-slate-400"><Activity aria-hidden="true" className="h-4 w-4" /> {t('operations.evidence')}</p><h1 className="mt-1 text-2xl font-semibold text-slate-950 dark:text-white">{t('operations.title')}</h1></header>
-      <div className="mb-5 flex flex-wrap gap-2" role="tablist" aria-label={t('operations.logType')}>{availableTabs.map((tab) => <button aria-selected={kind === tab.kind} className={['min-h-11 rounded-md px-4 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500', kind === tab.kind ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950' : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'].join(' ')} key={tab.kind} role="tab" type="button" onClick={() => { setKind(tab.kind); setPage(0); setFilters({}); }}>{tab.kind === 'face-checkins' ? <ScanFace aria-hidden="true" className="mr-2 inline h-4 w-4" /> : <Bot aria-hidden="true" className="mr-2 inline h-4 w-4" />}{t(tab.labelKey)}</button>)}</div>
+      <PageHeader className="mb-5" icon={Activity} title={t('operations.title')} />
+      {availableTabs.length > 1 ? <div className="mb-5 flex flex-wrap gap-2" role="tablist" aria-label={t('operations.logType')}>{availableTabs.map((tab) => <button aria-selected={kind === tab.kind} className={['min-h-11 rounded-md px-4 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500', kind === tab.kind ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950' : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'].join(' ')} key={tab.kind} role="tab" type="button" onClick={() => { setKind(tab.kind); setPage(0); setFilters({}); }}>{tab.kind === 'face-checkins' ? <ScanFace aria-hidden="true" className="mr-2 inline h-4 w-4" /> : <Bot aria-hidden="true" className="mr-2 inline h-4 w-4" />}{t(tab.labelKey)}</button>)}</div> : null}
       <form className="mb-5 grid gap-3 rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-6 dark:border-slate-800 dark:bg-slate-900" onSubmit={submit}>
         <FilterInput label={t('operations.userId')} type="number" value={inputs.userId} onChange={(value) => setInputs((current) => ({ ...current, userId: value }))} />
         {kind !== 'ai-actions' ? <FilterInput label={t('operations.labId')} type="number" value={inputs.labId} onChange={(value) => setInputs((current) => ({ ...current, labId: value }))} /> : null}
@@ -131,7 +142,7 @@ export function OperationalLogsPage() {
         <FilterInput label={t('operations.toDate')} type="date" value={inputs.to} onChange={(value) => setInputs((current) => ({ ...current, to: value }))} />
         <div className="flex flex-col gap-2 sm:col-span-2 sm:flex-row sm:items-end lg:col-span-6 lg:justify-end"><Button className="w-full sm:w-auto" variant="outline" onClick={reset}>{t('common.reset')}</Button><Button className="w-full sm:w-auto" type="submit">{t('operations.filter')}</Button></div>
       </form>
-      {query.isLoading ? <div aria-busy="true" className="space-y-2 rounded-lg border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">{[0,1,2,3].map((value) => <div className="h-12 animate-pulse rounded bg-slate-100 dark:bg-slate-800" key={value} />)}</div> : query.isError ? <ErrorState className="dark:border-red-900 dark:bg-red-950/40 dark:text-red-200" onRetry={() => void query.refetch()}>{t('operations.loadFailed')}</ErrorState> : rows.length === 0 ? <EmptyState className="dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">{t('operations.empty')}</EmptyState> : <ResponsiveTable className="border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"><table className="w-full min-w-[900px] text-left text-sm"><thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold tracking-normal text-slate-600 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300"><tr><th className="px-4 py-3">{t('operations.time')}</th><th className="px-4 py-3">{t('operations.user')}</th><th className="px-4 py-3">{t('operations.scope')}</th><th className="px-4 py-3">{t('operations.event')}</th><th className="px-4 py-3">{t('operations.result')}</th><th className="px-4 py-3">{t('operations.safeDetail')}</th></tr></thead><tbody className="divide-y divide-slate-200 dark:divide-slate-800">{rows.map((row) => <tr className="text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800/60" key={row.id}><td className="whitespace-nowrap px-4 py-3">{new Date(row.createdAt).toLocaleString(locale === 'en' ? 'en-US' : 'vi-VN')}</td><td className="px-4 py-3">{row.actor}</td><td className="px-4 py-3">{row.scope}</td><td className="px-4 py-3 font-medium">{row.event}</td><td className="px-4 py-3"><span className="inline-flex rounded-full bg-slate-100 px-2 py-1 text-xs font-semibold dark:bg-slate-800">{row.outcome}</span></td><td className="px-4 py-3">{row.detail}</td></tr>)}</tbody></table></ResponsiveTable>}
+      {query.isLoading ? <div aria-busy="true" className="space-y-2 rounded-lg border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">{[0,1,2,3].map((value) => <div className="h-12 animate-pulse rounded bg-slate-100 dark:bg-slate-800" key={value} />)}</div> : query.isError ? <ErrorState className="dark:border-red-900 dark:bg-red-950/40 dark:text-red-200" onRetry={() => void query.refetch()}>{t('operations.loadFailed')}</ErrorState> : rows.length === 0 ? <EmptyState className="dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">{t('operations.empty')}</EmptyState> : <ResponsiveTable className="border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"><table className="w-full min-w-[720px] text-left text-sm"><thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold tracking-normal text-slate-600 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300"><tr><th className="px-4 py-3">{t('operations.time')}</th><th className="px-4 py-3">{t('operations.user')}</th><th className="px-4 py-3">{t('operations.scope')}</th><th className="px-4 py-3">{t('operations.event')}</th><th className="px-4 py-3">{t('operations.result')}</th><th className="px-4 py-3">{t('operations.safeDetail')}</th></tr></thead><tbody className="divide-y divide-slate-200 dark:divide-slate-800">{rows.map((row) => <tr className="text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800/60" key={row.id}><td className="whitespace-nowrap px-4 py-3 align-top"><span className="block font-medium">{new Date(row.createdAt).toLocaleDateString(locale === 'en' ? 'en-US' : 'vi-VN')}</span><span className="block text-xs text-slate-500 dark:text-slate-400">{new Date(row.createdAt).toLocaleTimeString(locale === 'en' ? 'en-US' : 'vi-VN')}</span></td><td className="px-4 py-3">{row.actor}</td><td className="px-4 py-3">{row.scope}</td><td className="px-4 py-3 font-medium">{row.event}</td><td className="px-4 py-3 align-top"><Badge variant={outcomeTone(row.outcomeRaw)}>{row.outcome}</Badge></td><td className="px-4 py-3">{row.detail}</td></tr>)}</tbody></table></ResponsiveTable>}
       {query.data && query.data.totalPages > 1 ? <nav aria-label={t('operations.pagination')} className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><p className="text-sm text-slate-500 dark:text-slate-400">{t('common.page')} {query.data.page + 1}/{query.data.totalPages} · {query.data.totalElements} {t('operations.records')}</p><div className="flex flex-wrap gap-2"><Button disabled={page === 0} size="sm" variant="outline" onClick={() => setPage((value) => value - 1)}>{t('common.previous')}</Button><Button disabled={page >= query.data.totalPages - 1} size="sm" variant="outline" onClick={() => setPage((value) => value + 1)}>{t('common.next')}</Button></div></nav> : null}
     </section>
   );

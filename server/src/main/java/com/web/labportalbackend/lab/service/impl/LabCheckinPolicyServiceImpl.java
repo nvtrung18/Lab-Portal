@@ -112,16 +112,14 @@ public class LabCheckinPolicyServiceImpl implements LabCheckinPolicyService {
     }
 
     private Laboratory authorizedLaboratory(Long labId, User actor) {
-        if (actor.hasRole("ADMIN")) {
-            return laboratoryRepository.findById(labId)
-                    .filter(lab -> Boolean.TRUE.equals(lab.getActive()) && !Boolean.TRUE.equals(lab.getDeleted()))
-                    .orElseThrow(() -> new EntityNotFoundException("Laboratory not found"));
+        // Admins and facility managers work on the single ALELA Network laboratory.
+        if (!actor.hasRole("ADMIN") && !actor.hasRole("LAB_HEAD") && !actor.hasRole("FACILITY_MANAGER")
+                && !actor.hasRole("PROJECT_APPROVER")) {
+            throw new AccessDeniedException("Only administrators and facility managers can view the check-in policy");
         }
-        if (!actor.hasRole("LAB_MANAGER")) {
-            throw new AccessDeniedException("Only laboratory managers can manage check-in policy");
-        }
-        return laboratoryRepository.findManagedByIdForStatusAuthorization(labId, actor.getId())
-                .orElseThrow(() -> new AccessDeniedException("Cannot manage another laboratory's check-in policy"));
+        return laboratoryRepository.findById(labId)
+                .filter(lab -> Boolean.TRUE.equals(lab.getActive()) && !Boolean.TRUE.equals(lab.getDeleted()))
+                .orElseThrow(() -> new EntityNotFoundException("Laboratory not found"));
     }
 
     private Laboratory authorizedAdminLaboratory(Long labId, User actor) {

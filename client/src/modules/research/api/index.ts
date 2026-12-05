@@ -91,6 +91,30 @@ function unwrapObject<T>(responseBody: Response<T> | T | null | undefined): T {
   return data;
 }
 
+/** Project Manager sends a draft (or a rejected/edited project) to Senior Manager for approval. */
+export async function submitResearchProject(projectId: number): Promise<ResearchProject> {
+  const response = await apiClient.post<Response<ResearchProject>>(`/api/research-projects/${projectId}/submit`);
+  return unwrapObject<ResearchProject>(response.data);
+}
+
+/** Only the lead of a draft or rejected project that was never approved may delete it. */
+export async function deleteResearchProject(projectId: number): Promise<void> {
+  await apiClient.delete(`/api/research-projects/${projectId}`);
+}
+
+export async function approveResearchProject(projectId: number): Promise<ResearchProject> {
+  const response = await apiClient.post<Response<ResearchProject>>(`/api/research-projects/${projectId}/approve`);
+  return unwrapObject<ResearchProject>(response.data);
+}
+
+export async function rejectResearchProject(projectId: number, reason: string): Promise<ResearchProject> {
+  const response = await apiClient.post<Response<ResearchProject>>(
+    `/api/research-projects/${projectId}/reject`,
+    { reason },
+  );
+  return unwrapObject<ResearchProject>(response.data);
+}
+
 export async function getResearchProjectsByLab(labId: number): Promise<ResearchProject[]> {
   const response = await apiClient.get<Response<ResearchProject[]>>(`/api/labs/${labId}/research-projects`);
   return unwrapArray<ResearchProject>(response.data);

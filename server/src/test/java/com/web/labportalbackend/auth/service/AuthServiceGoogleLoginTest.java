@@ -53,7 +53,9 @@ class AuthServiceGoogleLoginTest {
     void setUp() {
         service = new AuthServiceImpl(authenticationManager, userRepository, roleRepository,
                 laboratoryRepository, emailService, passwordEncoder, jwtProvider, googleIdentityVerifier,
-                redisOtpService, auditLogService);
+                redisOtpService, auditLogService,
+                org.mockito.Mockito.mock(com.web.labportalbackend.research.repository.ProjectRepository.class),
+                org.mockito.Mockito.mock(com.web.labportalbackend.research.repository.GroupMemberRepository.class));
         ReflectionTestUtils.setField(service, "accessTokenExpiration", 86_400_000L);
     }
 

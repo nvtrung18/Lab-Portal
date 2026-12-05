@@ -39,6 +39,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Map;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -50,6 +51,9 @@ public class TimeSlotServiceImpl implements TimeSlotService {
     private static final List<TimeSlotStatus> HIDDEN_SLOT_STATUSES =
             List.of(TimeSlotStatus.CANCELLED, TimeSlotStatus.CLOSED, TimeSlotStatus.EXPIRED,
                     TimeSlotStatus.INACTIVE, TimeSlotStatus.ARCHIVED);
+    /** A slot may span several days (e.g. overnight) but never longer than this. */
+    static final long MAX_SLOT_DAYS = 7;
+    private static final Duration MAX_SLOT_DURATION = Duration.ofDays(MAX_SLOT_DAYS);
     private static final List<TimeSlotStatus> TERMINAL_SLOT_STATUSES =
             List.of(TimeSlotStatus.CANCELLED, TimeSlotStatus.CLOSED,
                     TimeSlotStatus.INACTIVE, TimeSlotStatus.ARCHIVED);
@@ -64,6 +68,7 @@ public class TimeSlotServiceImpl implements TimeSlotService {
     private final SystemConfigService systemConfigService;
     private final AuditLogService auditLogService;
     private final NotificationEmitter notificationEmitter;
+    private final com.web.labportalbackend.lab.security.FacilityAccessService facilityAccessService;
 
     @Override
     @Transactional(noRollbackFor = com.web.labportalbackend.common.exception.TimeSlotUnavailableException.class)
@@ -111,7 +116,7 @@ public class TimeSlotServiceImpl implements TimeSlotService {
         SystemConfigResponse.BookingConfig bookingConfig = systemConfig().booking();
         Instant cutoff = bookingConfig.hidePastSlots() ? Instant.now() : Instant.EPOCH;
         List<TimeSlotStatus> hiddenStatuses;
-        if (currentUser.hasRole("LAB_MANAGER")) {
+        if (facilityAccessService.canManageFacility(currentUser)) {
             hiddenStatuses = bookingConfig.hideCancelledSlots()
                     ? TERMINAL_SLOT_STATUSES
                     : List.of(TimeSlotStatus.CLOSED, TimeSlotStatus.INACTIVE, TimeSlotStatus.ARCHIVED);
@@ -131,10 +136,9 @@ public class TimeSlotServiceImpl implements TimeSlotService {
         Laboratory lab = laboratoryRepository.findById(labId)
                 .orElseThrow(() -> new EntityNotFoundException("Lab not found: " + labId));
         User currentUser = getCurrentUser();
-        if (!currentUser.hasRole("LAB_MANAGER")) {
-            throw new AccessDeniedException("Only lab managers can view time slot history");
+        if (!facilityAccessService.canManageFacility(currentUser)) {
+            throw new AccessDeniedException("Only facility managers can view time slot history");
         }
-        assertManagerOwnsLab(currentUser, lab);
         return toResponses(timeSlotRepository.findHistoryByLabId(
                 labId, Instant.now(), TERMINAL_SLOT_STATUSES));
     }
@@ -293,7 +297,15 @@ public class TimeSlotServiceImpl implements TimeSlotService {
         }
 
         if (!request.getStartTime().isBefore(request.getEndTime())) {
-            throw new IllegalArgumentException("Start time must be before end time");
+            throw new IllegalArgumentException("Thời điểm kết thúc phải sau thời điểm bắt đầu.");
+        }
+
+        if (!request.getStartTime().isAfter(Instant.now())) {
+            throw new IllegalArgumentException("Thời điểm bắt đầu phải ở trong tương lai.");
+        }
+
+        if (Duration.between(request.getStartTime(), request.getEndTime()).compareTo(MAX_SLOT_DURATION) > 0) {
+            throw new IllegalArgumentException("Ca sử dụng dài tối đa " + MAX_SLOT_DAYS + " ngày.");
         }
 
         if (request.getCapacity() == null || request.getCapacity() <= 0) {
@@ -311,8 +323,7 @@ public class TimeSlotServiceImpl implements TimeSlotService {
     }
 
     private void assertCanViewSlots(User currentUser, Laboratory lab) {
-        if (currentUser.hasRole("LAB_MANAGER")) {
-            assertManagerOwnsLab(currentUser, lab);
+        if (facilityAccessService.canManageFacility(currentUser)) {
             return;
         }
 
@@ -328,28 +339,19 @@ public class TimeSlotServiceImpl implements TimeSlotService {
     }
 
     private void assertCanCreateSlot(User currentUser, Laboratory lab) {
-        if (currentUser.hasRole("LAB_MANAGER")) {
-            assertManagerOwnsLab(currentUser, lab);
+        if (facilityAccessService.canManageFacility(currentUser)) {
             return;
         }
 
-        throw new AccessDeniedException("Only lab managers can create time slots");
+        throw new AccessDeniedException("Only facility managers can create time slots");
     }
 
     private void assertCanManageSlot(User currentUser, Laboratory lab) {
-        if (currentUser.hasRole("LAB_MANAGER")) {
-            assertManagerOwnsLab(currentUser, lab);
+        if (facilityAccessService.canManageFacility(currentUser)) {
             return;
         }
 
-        throw new AccessDeniedException("Only lab managers can manage time slots");
-    }
-
-    private void assertManagerOwnsLab(User currentUser, Laboratory lab) {
-        if (!Boolean.TRUE.equals(lab.getActive()) || Boolean.TRUE.equals(lab.getDeleted())
-                || lab.getManager() == null || !currentUser.getId().equals(lab.getManager().getId())) {
-            throw new AccessDeniedException("Cannot manage time slots from another lab");
-        }
+        throw new AccessDeniedException("Only facility managers can manage time slots");
     }
 
     private User getCurrentUser() {

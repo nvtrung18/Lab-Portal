@@ -24,3 +24,10 @@ export interface KnowledgeDocumentResponse {
   visibility: KnowledgeVisibility;
   chunkCount: number;
 }
+
+export interface KnowledgeExtractedText {
+  fileName: string;
+  format: 'PDF' | 'DOCX' | 'TEXT';
+  text: string;
+  characters: number;
+}

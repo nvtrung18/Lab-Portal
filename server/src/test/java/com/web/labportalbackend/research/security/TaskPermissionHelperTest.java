@@ -3,6 +3,7 @@ package com.web.labportalbackend.research.security;
 import com.web.labportalbackend.auth.entity.Role;
 import com.web.labportalbackend.auth.entity.User;
 import com.web.labportalbackend.auth.repository.UserRepository;
+import com.web.labportalbackend.auth.security.SystemAccessService;
 import com.web.labportalbackend.lab.entity.Laboratory;
 import com.web.labportalbackend.lab.repository.LaboratoryRepository;
 import com.web.labportalbackend.research.entity.GroupEntity;
@@ -13,482 +14,293 @@ import com.web.labportalbackend.research.enums.GroupRole;
 import com.web.labportalbackend.research.enums.TaskStatus;
 import com.web.labportalbackend.research.repository.GroupMemberRepository;
 import com.web.labportalbackend.research.repository.GroupRepository;
+import com.web.labportalbackend.research.repository.ProjectMemberRepository;
 import com.web.labportalbackend.research.repository.ProjectRepository;
 import com.web.labportalbackend.research.repository.ReportRepository;
 import com.web.labportalbackend.research.repository.TaskRepository;
 import jakarta.persistence.LockModeType;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
 import org.springframework.data.jpa.repository.Lock;
 
 import java.lang.reflect.Method;
-import java.util.Optional;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.never;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.mockito.ArgumentMatchers.any;
 
+/**
+ * A task "manager" is the lead or the secretary of the project that owns the task; leaders and members come from
+ * the group of the task.
+ */
 @ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 class TaskPermissionHelperTest {
+
+    private static final long LEAD_ID = 7L;
+    private static final long SECRETARY_ID = 8L;
+    private static final long OUTSIDER_ID = 9L;
 
     @Mock
     private UserRepository userRepository;
-
     @Mock
     private ProjectRepository projectRepository;
-
     @Mock
     private GroupRepository groupRepository;
-
     @Mock
     private GroupMemberRepository groupMemberRepository;
-
     @Mock
-    private LaboratoryRepository laboratoryRepository;
+    private ProjectMemberRepository projectMemberRepository;
 
-    @InjectMocks
     private TaskPermissionHelper helper;
+    private Laboratory lab;
+    private ProjectEntity project;
+    private GroupEntity group;
 
-    @Test
-    void managerCanViewBoardOnlyForManagedLabProject() {
-        Laboratory managedLab = lab(1L);
-        User manager = user(2L, "LAB_MANAGER");
-        ProjectEntity ownProject = ProjectEntity.builder().lab(managedLab).build();
-        ownProject.setId(50L);
-        ProjectEntity otherProject = ProjectEntity.builder().lab(lab(2L)).build();
-        otherProject.setId(60L);
+    @BeforeEach
+    void setUp() {
+        ProjectAccessService access = new ProjectAccessService(
+                projectMemberRepository, groupMemberRepository, new SystemAccessService());
+        helper = new TaskPermissionHelper(userRepository, projectRepository, groupRepository,
+                groupMemberRepository, access);
 
-        when(userRepository.findById(2L)).thenReturn(Optional.of(manager));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(2L)).thenReturn(Optional.of(managedLab));
-
-        assertTrue(helper.canViewProjectBoard(2L, ownProject));
-        assertFalse(helper.canViewProjectBoard(2L, otherProject));
-    }
-
-    @Test
-    void managerCanCreateOfficialTaskOnlyInExactActiveManagedLab() {
-        User manager = user(2L, "LAB_MANAGER");
-        Laboratory lab = lab(1L);
-        ProjectEntity project = ProjectEntity.builder().lab(lab).build();
+        lab = lab(1L);
+        User lead = user(LEAD_ID, "STUDENT", "PROJECT_LEAD");
+        User secretary = user(SECRETARY_ID, "STUDENT");
+        project = ProjectEntity.builder().lab(lab).manager(lead).secretary(secretary).build();
         project.setId(50L);
-        when(userRepository.findById(2L)).thenReturn(Optional.of(manager));
-        when(laboratoryRepository.existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(1L, 2L)).thenReturn(true);
+        group = GroupEntity.builder().lab(lab).project(project).build();
+        group.setId(100L);
 
-        assertTrue(helper.canCreateOfficialTask(2L, project));
-
-        verify(laboratoryRepository).existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(1L, 2L);
-        verify(laboratoryRepository, never()).findFirstByManagerIdAndDeletedFalse(2L);
-    }
-
-    @Test
-    void officialTaskCreateFailsClosedForOtherLabInactiveOrDeletedActorsAndResources() {
-        User manager = user(2L, "LAB_MANAGER");
-        Laboratory lab = lab(1L);
-        ProjectEntity project = ProjectEntity.builder().lab(lab).build();
-        project.setId(50L);
-        when(userRepository.findById(2L)).thenReturn(Optional.of(manager));
-        when(laboratoryRepository.existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(1L, 2L)).thenReturn(false);
-
-        assertFalse(helper.canCreateOfficialTask(2L, project));
-
-        manager.setActive(false);
-        assertFalse(helper.canCreateOfficialTask(2L, project));
-        manager.setActive(true);
-        manager.setDeleted(true);
-        assertFalse(helper.canCreateOfficialTask(2L, project));
-        manager.setDeleted(false);
-        project.setActive(false);
-        assertFalse(helper.canCreateOfficialTask(2L, project));
-        project.setActive(true);
-        project.setDeleted(true);
-        assertFalse(helper.canCreateOfficialTask(2L, project));
-        project.setDeleted(false);
-        lab.setActive(false);
-        assertFalse(helper.canCreateOfficialTask(2L, project));
-        lab.setActive(true);
-        lab.setDeleted(true);
-        assertFalse(helper.canCreateOfficialTask(2L, project));
-    }
-
-    @Test
-    void officialTaskCreateDoesNotDependOnWhichManagedLabWouldBeReturnedFirst() {
-        User manager = user(2L, "LAB_MANAGER");
-        Laboratory targetLab = lab(2L);
-        ProjectEntity project = ProjectEntity.builder().lab(targetLab).build();
-        project.setId(50L);
-        when(userRepository.findById(2L)).thenReturn(Optional.of(manager));
-        when(laboratoryRepository.existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(2L, 2L)).thenReturn(true);
-
-        assertTrue(helper.canCreateOfficialTask(2L, project));
-
-        verify(laboratoryRepository, never()).findFirstByManagerIdAndDeletedFalse(2L);
-    }
-
-    @Test
-    void studentLeaderAndMemberSystemActorsCannotCreateOfficialTasks() {
-        Laboratory lab = lab(1L);
-        ProjectEntity project = ProjectEntity.builder().lab(lab).build();
-        project.setId(50L);
-        when(userRepository.findById(7L)).thenReturn(Optional.of(user(7L, "STUDENT")));
-        when(userRepository.findById(8L)).thenReturn(Optional.of(user(8L, "LEADER")));
-        when(userRepository.findById(9L)).thenReturn(Optional.of(user(9L, "MEMBER")));
-
-        assertFalse(helper.canCreateOfficialTask(7L, project));
-        assertFalse(helper.canCreateOfficialTask(8L, project));
-        assertFalse(helper.canCreateOfficialTask(9L, project));
-
-        verify(laboratoryRepository, never()).existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(any(), any());
-    }
-
-    @Test
-    void activeStudentMembershipCanViewProjectBoard() {
-        User student = user(7L, "STUDENT");
-        ProjectEntity project = ProjectEntity.builder().lab(lab(1L)).build();
-        project.setId(50L);
-        when(userRepository.findById(7L)).thenReturn(Optional.of(student));
-        when(groupMemberRepository.findActiveGroupIdsByProjectIdAndUserIdAndRole(50L, 7L, GroupRole.LEADER))
-                .thenReturn(List.of(100L));
-
-        assertTrue(helper.canViewProjectBoard(7L, project));
-    }
-
-    @Test
-    void contextVisibilityUsesExactManagedLabWithoutFirstLabLookup() {
-        User manager = user(2L, "LAB_MANAGER");
-        ProjectEntity secondLabProject = ProjectEntity.builder().lab(lab(2L)).build();
-        secondLabProject.setId(50L);
-        when(userRepository.findById(2L)).thenReturn(Optional.of(manager));
-        when(laboratoryRepository.existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(2L, 2L)).thenReturn(true);
-
-        assertTrue(helper.canViewProjectContext(2L, secondLabProject));
-
-        verify(laboratoryRepository).existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(2L, 2L);
-        verify(laboratoryRepository, never()).findFirstByManagerIdAndDeletedFalse(2L);
-    }
-
-    @Test
-    void contextVisibilityDeniesManagerForDifferentLab() {
-        User manager = user(2L, "LAB_MANAGER");
-        ProjectEntity otherLabProject = ProjectEntity.builder().lab(lab(2L)).build();
-        otherLabProject.setId(50L);
-        when(userRepository.findById(2L)).thenReturn(Optional.of(manager));
-        when(laboratoryRepository.existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(2L, 2L)).thenReturn(false);
-
-        assertFalse(helper.canViewProjectContext(2L, otherLabProject));
-        verify(laboratoryRepository, never()).findFirstByManagerIdAndDeletedFalse(2L);
-    }
-
-    @Test
-    void contextVisibilityAllowsOnlyActiveLeaderOrMemberGroups() {
-        User student = user(7L, "STUDENT");
-        ProjectEntity project = ProjectEntity.builder().lab(lab(1L)).build();
-        project.setId(50L);
-        when(userRepository.findById(7L)).thenReturn(Optional.of(student));
-        when(groupMemberRepository.findActiveGroupIdsByProjectIdAndUserIdAndRole(50L, 7L, GroupRole.LEADER))
+        for (long id : new long[]{LEAD_ID, SECRETARY_ID, OUTSIDER_ID}) {
+            User user = id == LEAD_ID ? lead : id == SECRETARY_ID ? secretary : user(id, "STUDENT");
+            when(userRepository.findById(id)).thenReturn(Optional.of(user));
+        }
+        when(projectRepository.findByIdAndDeletedFalseAndActiveTrue(50L)).thenReturn(Optional.of(project));
+        when(projectRepository.findByIdForStatusAuthorization(50L)).thenReturn(Optional.of(project));
+        when(groupRepository.findByIdAndDeletedFalseAndActiveTrue(100L)).thenReturn(Optional.of(group));
+        when(groupRepository.findByIdForStatusAuthorization(100L)).thenReturn(Optional.of(group));
+        when(groupMemberRepository.findActiveGroupIdsByProjectIdAndUserIdAndRole(any(), any(), any()))
                 .thenReturn(List.of());
-        when(groupMemberRepository.findActiveGroupIdsByProjectIdAndUserIdAndRole(50L, 7L, GroupRole.MEMBER))
+    }
+
+    @Test
+    void leadAndSecretaryCanCreateOfficialTasksAndViewTheBoard() {
+        assertTrue(helper.canCreateOfficialTask(LEAD_ID, project));
+        assertTrue(helper.canCreateOfficialTask(SECRETARY_ID, project));
+        assertTrue(helper.canViewProjectBoard(LEAD_ID, project));
+        assertTrue(helper.canViewProjectBoard(SECRETARY_ID, project));
+    }
+
+    @Test
+    void anOutsiderCanNeitherCreateTasksNorViewTheBoard() {
+        assertFalse(helper.canCreateOfficialTask(OUTSIDER_ID, project));
+        assertFalse(helper.canViewProjectBoard(OUTSIDER_ID, project));
+    }
+
+    @Test
+    void groupLeaderAndMemberCanViewTheBoardButNotCreateOfficialTasks() {
+        when(groupMemberRepository.findActiveGroupIdsByProjectIdAndUserIdAndRole(50L, OUTSIDER_ID, GroupRole.MEMBER))
                 .thenReturn(List.of(100L));
 
-        assertTrue(helper.canViewProjectContext(7L, project));
+        assertTrue(helper.canViewProjectBoard(OUTSIDER_ID, project));
+        assertFalse(helper.canCreateOfficialTask(OUTSIDER_ID, project));
     }
 
     @Test
-    void contextVisibilityFailsClosedForInactiveProjectOrIncoherentGroup() {
-        User student = user(7L, "STUDENT");
-        ProjectEntity project = ProjectEntity.builder().lab(lab(1L)).build();
-        project.setId(50L);
-        when(userRepository.findById(7L)).thenReturn(Optional.of(student));
+    void officialTaskCreationFailsClosedForInactiveActorsAndResources() {
+        User inactive = user(11L, "STUDENT", "PROJECT_LEAD");
+        inactive.setActive(false);
+        when(userRepository.findById(11L)).thenReturn(Optional.of(inactive));
+        ProjectEntity inactiveProject = ProjectEntity.builder().lab(lab).manager(user(LEAD_ID, "PROJECT_LEAD")).build();
+        inactiveProject.setId(51L);
+        inactiveProject.setActive(false);
+        Laboratory closedLab = lab(2L);
+        closedLab.setDeleted(true);
+        ProjectEntity deletedLabProject = ProjectEntity.builder().lab(closedLab).manager(user(LEAD_ID, "PROJECT_LEAD")).build();
+        deletedLabProject.setId(52L);
+
+        assertFalse(helper.canCreateOfficialTask(11L, project));
+        assertFalse(helper.canCreateOfficialTask(LEAD_ID, inactiveProject));
+        assertFalse(helper.canCreateOfficialTask(LEAD_ID, deletedLabProject));
+        assertFalse(helper.canCreateOfficialTask(null, project));
+        assertFalse(helper.canCreateOfficialTask(LEAD_ID, null));
+    }
+
+    @Test
+    void contextVisibilityUsesTheLeadOfTheExactProjectAndDeniesInactiveProjects() {
+        assertTrue(helper.canViewProjectContext(LEAD_ID, project));
+        assertFalse(helper.canViewProjectContext(OUTSIDER_ID, project));
 
         project.setActive(false);
-        assertFalse(helper.canViewProjectContext(7L, project));
-
-        project.setActive(true);
-        GroupEntity mismatchedGroup = group(lab(2L));
-        mismatchedGroup.setId(100L);
-        project.setGroup(mismatchedGroup);
-        assertFalse(helper.canViewProjectContext(7L, project));
-        verify(groupMemberRepository, never())
-                .findActiveGroupIdsByProjectIdAndUserIdAndRole(50L, 7L, GroupRole.LEADER);
+        assertFalse(helper.canViewProjectContext(LEAD_ID, project));
     }
 
     @Test
-    void projectBoardFailsClosedForInactiveUserOrMissingOwnership() {
-        User inactive = user(7L, "STUDENT");
-        inactive.setActive(false);
-        when(userRepository.findById(7L)).thenReturn(Optional.of(inactive));
-
-        assertFalse(helper.canViewProjectBoard(7L, ProjectEntity.builder().build()));
-    }
-
-    @Test
-    void projectBoardFailsClosedForInactiveLabOrInconsistentProjectGroup() {
-        User student = user(7L, "STUDENT");
-        Laboratory projectLab = lab(1L);
+    void boardFailsClosedForInactiveLabOrInconsistentProjectGroup() {
         Laboratory otherLab = lab(2L);
-        ProjectEntity project = ProjectEntity.builder().lab(projectLab).group(group(otherLab)).build();
-        project.setId(50L);
-        project.getGroup().setId(100L);
-        when(userRepository.findById(7L)).thenReturn(Optional.of(student));
-
-        assertFalse(helper.canViewProjectBoard(7L, project));
+        GroupEntity otherLabGroup = GroupEntity.builder().lab(otherLab).project(project).build();
+        otherLabGroup.setId(101L);
+        project.setGroup(otherLabGroup);
+        assertFalse(helper.canViewProjectBoard(LEAD_ID, project));
 
         project.setGroup(null);
-        projectLab.setActive(false);
-        assertFalse(helper.canViewProjectBoard(7L, project));
-        verify(groupMemberRepository, never())
-                .findActiveGroupIdsByProjectIdAndUserIdAndRole(50L, 7L, GroupRole.LEADER);
+        lab.setActive(false);
+        assertFalse(helper.canViewProjectBoard(LEAD_ID, project));
     }
 
     @Test
-    void assigneeCanUpdateOwnTaskStatusWhenTaskHasGroupScope() {
+    void leadAndSecretaryManageTheTaskOfTheirProject() {
         TaskEntity task = task();
-        task.setAssigneeId(7L);
-        when(userRepository.findById(7L)).thenReturn(Optional.of(user(7L, "STUDENT")));
 
-        assertTrue(helper.canUpdateTaskStatus(7L, task));
+        assertTrue(helper.isManagerOfTaskProjectOrLab(LEAD_ID, task));
+        assertTrue(helper.isManagerOfTaskProjectOrLab(SECRETARY_ID, task));
+        assertTrue(helper.canManageTask(LEAD_ID, task));
+        assertTrue(helper.canUpdateTaskStatus(SECRETARY_ID, task));
+        assertFalse(helper.isManagerOfTaskProjectOrLab(OUTSIDER_ID, task));
+        assertFalse(helper.canViewTask(OUTSIDER_ID, task));
     }
 
     @Test
-    void normalMemberCanViewButCannotManageTaskMetadata() {
+    void groupLeaderManagesAndMemberOnlyViewsTheTask() {
         TaskEntity task = task();
-        when(userRepository.findById(7L)).thenReturn(Optional.of(user(7L, "STUDENT")));
-        when(groupMemberRepository.findActiveRoleByGroupIdAndUserId(100L, 7L))
-                .thenReturn(Optional.of(GroupRole.MEMBER));
+        when(groupMemberRepository.findActiveRoleByGroupIdAndUserId(100L, 20L)).thenReturn(Optional.of(GroupRole.LEADER));
+        when(groupMemberRepository.findActiveRoleByGroupIdAndUserId(100L, 21L)).thenReturn(Optional.of(GroupRole.MEMBER));
+        when(userRepository.findById(20L)).thenReturn(Optional.of(user(20L, "STUDENT")));
+        when(userRepository.findById(21L)).thenReturn(Optional.of(user(21L, "STUDENT")));
 
-        assertTrue(helper.canViewTask(7L, task));
-        assertFalse(helper.canManageTask(7L, task));
+        assertTrue(helper.canManageTask(20L, task));
+        assertTrue(helper.canViewTask(21L, task));
+        assertFalse(helper.canManageTask(21L, task));
+        assertFalse(helper.canUpdateTaskMetadata(21L, task));
     }
 
     @Test
-    void leaderOfTaskGroupCanManageAndUpdateTask() {
+    void assigneeCanUpdateOwnTaskStatusWhenTheTaskHasGroupScope() {
         TaskEntity task = task();
-        when(userRepository.findById(7L)).thenReturn(Optional.of(user(7L, "STUDENT")));
-        when(groupMemberRepository.findActiveRoleByGroupIdAndUserId(100L, 7L))
-                .thenReturn(Optional.of(GroupRole.LEADER));
+        task.setAssigneeId(OUTSIDER_ID);
 
-        assertTrue(helper.canManageTask(7L, task));
-        assertTrue(helper.canUpdateTaskStatus(7L, task));
+        assertTrue(helper.canUpdateTaskStatus(OUTSIDER_ID, task));
+        assertTrue(helper.canViewTask(OUTSIDER_ID, task));
     }
 
     @Test
-    void labManagerOfTaskProjectCanManageTask() {
-        TaskEntity task = task();
-        Laboratory lab = lab(1L);
-        ProjectEntity project = ProjectEntity.builder().lab(lab).build();
-        User manager = user(2L, "LAB_MANAGER");
+    void taskWithoutProjectOrGroupFailsClosed() {
+        TaskEntity task = TaskEntity.builder().title("Orphan").status(TaskStatus.TODO).build();
 
-        when(userRepository.findById(2L)).thenReturn(Optional.of(manager));
-        when(projectRepository.findByIdAndDeletedFalseAndActiveTrue(50L)).thenReturn(Optional.of(project));
-        when(groupRepository.findByIdAndDeletedFalseAndActiveTrue(100L)).thenReturn(Optional.of(group(lab)));
-        when(laboratoryRepository.existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(1L, 2L)).thenReturn(true);
-
-        assertTrue(helper.canManageTask(2L, task));
-        assertTrue(helper.canUpdateTaskStatus(2L, task));
+        assertFalse(helper.canViewTask(LEAD_ID, task));
+        assertFalse(helper.isManagerOfTaskProjectOrLab(LEAD_ID, task));
     }
 
     @Test
-    void unrelatedUserCannotViewOrUpdateTask() {
-        TaskEntity task = task();
-        when(userRepository.findById(9L)).thenReturn(Optional.of(user(9L, "STUDENT")));
-        when(groupMemberRepository.findActiveRoleByGroupIdAndUserId(100L, 9L)).thenReturn(Optional.empty());
+    void managerResolutionFailsClosedWhenProjectOrGroupCannotBeResolved() {
+        TaskEntity missingProject = task();
+        missingProject.setProjectId(404L);
+        TaskEntity missingGroup = task();
+        missingGroup.setGroupId(404L);
+        when(projectRepository.findByIdAndDeletedFalseAndActiveTrue(404L)).thenReturn(Optional.empty());
+        when(groupRepository.findByIdAndDeletedFalseAndActiveTrue(404L)).thenReturn(Optional.empty());
 
-        assertFalse(helper.canViewTask(9L, task));
-        assertFalse(helper.canUpdateTaskStatus(9L, task));
+        assertFalse(helper.isManagerOfTaskProjectOrLab(LEAD_ID, missingProject));
+        assertFalse(helper.isManagerOfTaskProjectOrLab(LEAD_ID, missingGroup));
     }
 
     @Test
-    void taskWithMissingOwnershipFailsClosed() {
-        TaskEntity task = task();
-        task.setProjectId(null);
-        task.setGroupId(null);
-        task.setAssigneeId(7L);
-        when(userRepository.findById(7L)).thenReturn(Optional.of(user(7L, "STUDENT")));
+    void managerResolutionFailsClosedWhenTheGroupBelongsToAnotherProject() {
+        ProjectEntity other = ProjectEntity.builder().lab(lab).build();
+        other.setId(60L);
+        group.setProject(other);
 
-        assertFalse(helper.canViewTask(7L, task));
-        assertFalse(helper.canManageTask(7L, task));
-        assertFalse(helper.canUpdateTaskStatus(7L, task));
-        verify(groupMemberRepository, never()).findActiveRoleByGroupIdAndUserId(100L, 7L);
+        assertFalse(helper.isManagerOfTaskProjectOrLab(LEAD_ID, task()));
     }
 
     @Test
-    void mismatchedProjectAndGroupLabFailsClosedForManager() {
-        TaskEntity task = task();
-        Laboratory managedLab = lab(1L);
-        Laboratory otherLab = lab(2L);
-        User manager = user(2L, "LAB_MANAGER");
-
-        when(userRepository.findById(2L)).thenReturn(Optional.of(manager));
-        when(projectRepository.findByIdAndDeletedFalseAndActiveTrue(50L))
-                .thenReturn(Optional.of(ProjectEntity.builder().lab(managedLab).build()));
-        when(groupRepository.findByIdAndDeletedFalseAndActiveTrue(100L)).thenReturn(Optional.of(group(otherLab)));
-
-        assertFalse(helper.isManagerOfTaskProjectOrLab(2L, task));
-    }
-
-    @Test
-    void managerResolutionFailsClosedWhenNonNullProjectCannotResolve() {
-        TaskEntity task = task();
-        User manager = user(2L, "LAB_MANAGER");
-        when(userRepository.findById(2L)).thenReturn(Optional.of(manager));
-        when(projectRepository.findByIdAndDeletedFalseAndActiveTrue(50L)).thenReturn(Optional.empty());
-
-        assertFalse(helper.isManagerOfTaskProjectOrLab(2L, task));
-        verify(laboratoryRepository, never())
-                .existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(any(), any());
-    }
-
-    @Test
-    void managerResolutionFailsClosedWhenNonNullGroupCannotResolve() {
-        TaskEntity task = task();
-        User manager = user(2L, "LAB_MANAGER");
-        when(userRepository.findById(2L)).thenReturn(Optional.of(manager));
-        when(projectRepository.findByIdAndDeletedFalseAndActiveTrue(50L))
-                .thenReturn(Optional.of(ProjectEntity.builder().lab(lab(1L)).build()));
-        when(groupRepository.findByIdAndDeletedFalseAndActiveTrue(100L)).thenReturn(Optional.empty());
-
-        assertFalse(helper.isManagerOfTaskProjectOrLab(2L, task));
-        verify(laboratoryRepository, never())
-                .existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(any(), any());
-    }
-
-    @Test
-    void managerResolutionFailsClosedWhenResolvedScopeHasNullLab() {
-        TaskEntity task = task();
-        User manager = user(2L, "LAB_MANAGER");
-        when(userRepository.findById(2L)).thenReturn(Optional.of(manager));
-        when(projectRepository.findByIdAndDeletedFalseAndActiveTrue(50L))
-                .thenReturn(Optional.of(ProjectEntity.builder().lab(null).build()));
-
-        assertFalse(helper.isManagerOfTaskProjectOrLab(2L, task));
-    }
-
-    @Test
-    void managerResolutionAllowsFallbackOnlyForGenuinelyNullProjectId() {
+    void managerResolutionFallsBackToTheGroupProjectOnlyWhenTheProjectIdIsNull() {
         TaskEntity task = task();
         task.setProjectId(null);
-        User manager = user(2L, "LAB_MANAGER");
-        when(userRepository.findById(2L)).thenReturn(Optional.of(manager));
-        when(groupRepository.findByIdAndDeletedFalseAndActiveTrue(100L))
-                .thenReturn(Optional.of(group(lab(1L))));
-        when(laboratoryRepository.existsByIdAndManagerIdAndActiveTrueAndDeletedFalse(1L, 2L))
-                .thenReturn(true);
 
-        assertTrue(helper.isManagerOfTaskProjectOrLab(2L, task));
+        assertTrue(helper.isManagerOfTaskProjectOrLab(LEAD_ID, task));
+        assertFalse(helper.isManagerOfTaskProjectOrLab(OUTSIDER_ID, task));
     }
 
     @Test
-    void lockedStatusScopeUsesProjectThenGroupThenExactLaboratoryReads() {
-        TaskEntity task = task();
-        Laboratory laboratory = lab(1L);
-        when(projectRepository.findByIdForStatusAuthorization(50L))
-                .thenReturn(Optional.of(ProjectEntity.builder().lab(laboratory).build()));
-        when(groupRepository.findByIdForStatusAuthorization(100L))
-                .thenReturn(Optional.of(group(laboratory)));
-        when(laboratoryRepository.findByIdForStatusAuthorization(1L))
-                .thenReturn(Optional.of(laboratory));
-
-        TaskPermissionHelper.StatusAuthorizationScope scope =
-                helper.resolveStatusAuthorizationScope(task);
+    void lockedStatusScopeUsesProjectThenGroupReads() {
+        TaskPermissionHelper.StatusAuthorizationScope scope = helper.resolveStatusAuthorizationScope(task());
 
         assertTrue(scope.valid());
-        assertTrue(Long.valueOf(1L).equals(scope.laboratoryId()));
-        var order = inOrder(projectRepository, groupRepository, laboratoryRepository);
+        assertEquals(50L, scope.projectId());
+        var order = inOrder(projectRepository, groupRepository);
         order.verify(projectRepository).findByIdForStatusAuthorization(50L);
         order.verify(groupRepository).findByIdForStatusAuthorization(100L);
-        order.verify(laboratoryRepository).findByIdForStatusAuthorization(1L);
-        verify(projectRepository, never()).findByIdAndDeletedFalseAndActiveTrue(any());
-        verify(groupRepository, never()).findByIdAndDeletedFalseAndActiveTrue(any());
     }
 
     @Test
     void lockedStatusScopeFailsClosedWhenEitherNonNullScopeCannotResolve() {
-        TaskEntity task = task();
-        when(projectRepository.findByIdForStatusAuthorization(50L)).thenReturn(Optional.empty());
-        when(groupRepository.findByIdForStatusAuthorization(100L))
-                .thenReturn(Optional.of(group(lab(1L))));
+        TaskEntity missingProject = task();
+        missingProject.setProjectId(404L);
+        TaskEntity missingGroup = task();
+        missingGroup.setGroupId(404L);
+        when(projectRepository.findByIdForStatusAuthorization(404L)).thenReturn(Optional.empty());
+        when(groupRepository.findByIdForStatusAuthorization(404L)).thenReturn(Optional.empty());
 
-        TaskPermissionHelper.StatusAuthorizationScope missingProject =
-                helper.resolveStatusAuthorizationScope(task);
-
-        assertFalse(missingProject.valid());
-        verify(groupRepository).findByIdForStatusAuthorization(100L);
-        verify(laboratoryRepository, never()).findByIdForStatusAuthorization(any());
+        assertFalse(helper.resolveStatusAuthorizationScope(missingProject).valid());
+        assertFalse(helper.resolveStatusAuthorizationScope(missingGroup).valid());
+        assertFalse(helper.resolveStatusAuthorizationScope(null).valid());
     }
 
     @Test
-    void lockedStatusScopeFailsClosedWhenResolvedLabsDisagree() {
-        TaskEntity task = task();
-        when(projectRepository.findByIdForStatusAuthorization(50L))
-                .thenReturn(Optional.of(ProjectEntity.builder().lab(lab(1L)).build()));
-        when(groupRepository.findByIdForStatusAuthorization(100L))
-                .thenReturn(Optional.of(group(lab(2L))));
+    void lockedStatusScopeFailsClosedWhenProjectAndGroupDisagree() {
+        ProjectEntity other = ProjectEntity.builder().lab(lab).build();
+        other.setId(60L);
+        group.setProject(other);
 
-        TaskPermissionHelper.StatusAuthorizationScope scope =
-                helper.resolveStatusAuthorizationScope(task);
-
-        assertFalse(scope.valid());
-        verify(laboratoryRepository, never()).findByIdForStatusAuthorization(any());
+        assertFalse(helper.resolveStatusAuthorizationScope(task()).valid());
     }
 
     @Test
-    void lockedStatusScopeFailsClosedWhenEitherResolvedScopeHasNoLab() {
-        TaskEntity task = task();
-        when(projectRepository.findByIdForStatusAuthorization(50L))
-                .thenReturn(Optional.of(ProjectEntity.builder().lab(lab(1L)).build()));
-        when(groupRepository.findByIdForStatusAuthorization(100L))
-                .thenReturn(Optional.of(group(null)));
-
-        TaskPermissionHelper.StatusAuthorizationScope scope =
-                helper.resolveStatusAuthorizationScope(task);
-
-        assertFalse(scope.valid());
-        verify(laboratoryRepository, never()).findByIdForStatusAuthorization(any());
-    }
-
-    @Test
-    void lockedStatusScopeFallsBackOnlyWhenProjectIdIsGenuinelyNull() {
+    void lockedStatusScopeFallsBackToTheGroupProjectOnlyWhenTheProjectIdIsNull() {
         TaskEntity task = task();
         task.setProjectId(null);
-        Laboratory laboratory = lab(1L);
-        when(groupRepository.findByIdForStatusAuthorization(100L))
-                .thenReturn(Optional.of(group(laboratory)));
-        when(laboratoryRepository.findByIdForStatusAuthorization(1L))
-                .thenReturn(Optional.of(laboratory));
 
-        TaskPermissionHelper.StatusAuthorizationScope scope =
-                helper.resolveStatusAuthorizationScope(task);
+        TaskPermissionHelper.StatusAuthorizationScope scope = helper.resolveStatusAuthorizationScope(task);
 
         assertTrue(scope.valid());
-        assertTrue(Long.valueOf(1L).equals(scope.laboratoryId()));
+        assertEquals(50L, scope.projectId());
         verify(projectRepository, never()).findByIdForStatusAuthorization(any());
         verify(groupRepository).findByIdForStatusAuthorization(100L);
-        verify(laboratoryRepository).findByIdForStatusAuthorization(1L);
+    }
+
+    @Test
+    void lockedStatusManagerCheckUsesTheLockedProjectRead() {
+        assertTrue(helper.isProjectManagedByForStatusAuthorization(50L, LEAD_ID));
+        assertTrue(helper.isProjectManagedByForStatusAuthorization(50L, SECRETARY_ID));
+        assertFalse(helper.isProjectManagedByForStatusAuthorization(50L, OUTSIDER_ID));
+        assertFalse(helper.isProjectManagedByForStatusAuthorization(null, LEAD_ID));
+        verify(projectRepository, never()).findByIdAndDeletedFalseAndActiveTrue(any());
     }
 
     @Test
     void finalAuthorizationRepositoriesDeclareTaskFirstCurrentLockingReads() throws Exception {
-        assertLock(TaskRepository.class, "findByIdForUpdate",
-                LockModeType.PESSIMISTIC_WRITE, Long.class);
-        assertLock(UserRepository.class, "findByIdForStatusAuthorization",
-                LockModeType.PESSIMISTIC_READ, Long.class);
-        assertLock(ProjectRepository.class, "findByIdForStatusAuthorization",
-                LockModeType.PESSIMISTIC_READ, Long.class);
-        assertLock(GroupRepository.class, "findByIdForStatusAuthorization",
-                LockModeType.PESSIMISTIC_READ, Long.class);
+        assertLock(TaskRepository.class, "findByIdForUpdate", LockModeType.PESSIMISTIC_WRITE, Long.class);
+        assertLock(UserRepository.class, "findByIdForStatusAuthorization", LockModeType.PESSIMISTIC_READ, Long.class);
+        assertLock(ProjectRepository.class, "findByIdForStatusAuthorization", LockModeType.PESSIMISTIC_READ, Long.class);
+        assertLock(GroupRepository.class, "findByIdForStatusAuthorization", LockModeType.PESSIMISTIC_READ, Long.class);
         assertLock(LaboratoryRepository.class, "findByIdForStatusAuthorization",
                 LockModeType.PESSIMISTIC_READ, Long.class);
-        assertLock(LaboratoryRepository.class, "findManagedByIdForStatusAuthorization",
-                LockModeType.PESSIMISTIC_READ, Long.class, Long.class);
         assertLock(GroupMemberRepository.class, "findActiveForStatusAuthorization",
                 LockModeType.PESSIMISTIC_READ, Long.class, Long.class);
         assertLock(ReportRepository.class, "findLatestApprovedForStatusAuthorization",
@@ -497,17 +309,14 @@ class TaskPermissionHelperTest {
 
     @Test
     void lockedStatusMembershipUsesOnlyCurrentLockingRead() {
-        TaskEntity task = task();
-        GroupMemberEntity membership = GroupMemberEntity.builder()
-                .role(GroupRole.LEADER)
-                .build();
-        when(groupMemberRepository.findActiveForStatusAuthorization(100L, 7L))
-                .thenReturn(Optional.of(membership));
+        GroupMemberEntity membership = GroupMemberEntity.builder().role(GroupRole.LEADER).build();
+        when(groupMemberRepository.findActiveForStatusAuthorization(100L, 7L)).thenReturn(Optional.of(membership));
 
-        assertTrue(helper.findGroupRoleForStatusAuthorization(7L, task) == GroupRole.LEADER);
+        assertEquals(GroupRole.LEADER, helper.findGroupRoleForStatusAuthorization(7L, task()));
 
         verify(groupMemberRepository).findActiveForStatusAuthorization(100L, 7L);
         verify(groupMemberRepository, never()).findActiveRoleByGroupIdAndUserId(any(), any());
+        assertNull(helper.findGroupRoleForStatusAuthorization(7L, TaskEntity.builder().projectId(50L).build()));
     }
 
     @Test
@@ -516,21 +325,16 @@ class TaskPermissionHelperTest {
         cancelled.setStatus(TaskStatus.CANCELLED);
         TaskEntity blocked = task();
         blocked.setStatus(TaskStatus.BLOCKED);
-        cancelled.setAssigneeId(7L);
-        blocked.setAssigneeId(7L);
-        when(userRepository.findById(7L)).thenReturn(Optional.of(user(7L, "STUDENT")));
+        cancelled.setAssigneeId(OUTSIDER_ID);
+        blocked.setAssigneeId(OUTSIDER_ID);
 
-        assertTrue(helper.canUpdateTaskStatus(7L, cancelled));
-        assertTrue(helper.canUpdateTaskStatus(7L, blocked));
+        assertTrue(helper.canUpdateTaskStatus(OUTSIDER_ID, cancelled));
+        assertTrue(helper.canUpdateTaskStatus(OUTSIDER_ID, blocked));
         assertFalse(cancelled.getStatus() == blocked.getStatus());
     }
 
-    private void assertLock(
-            Class<?> repositoryType,
-            String methodName,
-            LockModeType expected,
-            Class<?>... parameterTypes
-    ) throws Exception {
+    private void assertLock(Class<?> repositoryType, String methodName, LockModeType expected,
+                            Class<?>... parameterTypes) throws Exception {
         Method method = repositoryType.getMethod(methodName, parameterTypes);
         Lock lock = method.getAnnotation(Lock.class);
         assertNotNull(lock, repositoryType.getSimpleName() + "." + methodName);
@@ -547,22 +351,18 @@ class TaskPermissionHelperTest {
                 .build();
     }
 
-    private User user(Long id, String roleName) {
+    private User user(Long id, String... roleNames) {
         User user = new User();
         user.setId(id);
-        user.addRole(new Role(roleName, roleName));
+        for (String roleName : roleNames) {
+            user.addRole(new Role(roleName, roleName));
+        }
         return user;
     }
 
     private Laboratory lab(Long id) {
-        Laboratory lab = new Laboratory();
-        lab.setId(id);
-        return lab;
-    }
-
-    private GroupEntity group(Laboratory lab) {
-        return GroupEntity.builder()
-                .lab(lab)
-                .build();
+        Laboratory laboratory = new Laboratory();
+        laboratory.setId(id);
+        return laboratory;
     }
 }

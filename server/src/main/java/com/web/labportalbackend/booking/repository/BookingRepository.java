@@ -35,7 +35,7 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
                 b.id, u.id, u.fullName, u.email, l.id, l.labName, ts.id,
                 b.startTime, b.endTime, b.status)
             FROM Booking b JOIN b.user u JOIN b.lab l JOIN b.timeSlot ts
-            WHERE l.manager.id = :managerId
+            WHERE :managerId IS NOT NULL
               AND b.status = com.web.labportalbackend.common.enums.BookingStatus.APPROVED
               AND b.active = true AND b.deleted = false
               AND u.active = true AND u.deleted = false
@@ -55,7 +55,7 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
             JOIN FETCH b.user u
             JOIN FETCH b.lab l
             JOIN FETCH b.timeSlot ts
-            WHERE b.id = :bookingId AND l.manager.id = :managerId
+            WHERE b.id = :bookingId AND :managerId IS NOT NULL
               AND b.active = true AND b.deleted = false
               AND l.active = true AND l.deleted = false
               AND ts.active = true AND ts.deleted = false
@@ -68,7 +68,7 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
             JOIN FETCH b.user u
             JOIN FETCH b.lab l
             JOIN FETCH b.timeSlot ts
-            WHERE ts.id = :slotId AND l.manager.id = :managerId
+            WHERE ts.id = :slotId AND :managerId IS NOT NULL
               AND b.status = com.web.labportalbackend.common.enums.BookingStatus.APPROVED
               AND b.active = true AND b.deleted = false
               AND u.active = true AND u.deleted = false
@@ -284,7 +284,8 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
     @Query("""
             SELECT COUNT(b)
             FROM Booking b JOIN b.lab l
-            WHERE l.id = :labId AND l.manager.id = :actorId AND l.active = true AND l.deleted = false
+            WHERE l.id = :labId AND (l.manager.id = :actorId OR :selectedRoleName IN ('FACILITY_MANAGER', 'ADMIN'))
+              AND l.active = true AND l.deleted = false
               AND b.active = true AND b.deleted = false
               AND EXISTS (SELECT u.id FROM User u WHERE u.id = :actorId AND u.active = true
                           AND u.deleted = false AND u.status = com.web.labportalbackend.common.enums.UserStatus.ACTIVE)

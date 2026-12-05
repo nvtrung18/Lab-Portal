@@ -25,7 +25,7 @@ public class MilestoneController {
 
     @PostMapping("/milestones")
     @Operation(summary = "Create milestone")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<MilestoneResponse>> createMilestone(
             @Valid @RequestBody CreateMilestoneRequest request
     ) {
@@ -35,7 +35,7 @@ public class MilestoneController {
 
     @GetMapping("/projects/{id}/milestones")
     @Operation(summary = "Get milestones by project")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER', 'STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<List<MilestoneResponse>>> getByProject(@PathVariable Long id) {
         return ResponseEntity.ok(
                 Response.ok("Milestones retrieved successfully", milestoneService.getByProject(id))
@@ -44,7 +44,7 @@ public class MilestoneController {
 
     @GetMapping("/research-groups/{groupId}/milestones")
     @Operation(summary = "Get milestones by research group")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER', 'STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<List<MilestoneResponse>>> getByGroup(@PathVariable Long groupId) {
         return ResponseEntity.ok(
                 Response.ok("Milestones retrieved successfully", milestoneService.getByGroup(groupId))
@@ -53,7 +53,7 @@ public class MilestoneController {
 
     @GetMapping("/research-groups/{groupId}/milestones/me")
     @Operation(summary = "Get current student milestones in research group")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER', 'STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<List<MilestoneResponse>>> getMyMilestonesInGroup(@PathVariable Long groupId) {
         return ResponseEntity.ok(
                 Response.ok("My milestones retrieved successfully", milestoneService.getMyMilestonesInGroup(groupId))
@@ -62,7 +62,7 @@ public class MilestoneController {
 
     @PostMapping("/research-groups/{groupId}/milestones")
     @Operation(summary = "Create milestone in research group")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<MilestoneResponse>> createMilestoneInGroup(
             @PathVariable Long groupId,
             @Valid @RequestBody CreateMilestoneRequest request
@@ -74,7 +74,7 @@ public class MilestoneController {
 
     @GetMapping("/milestones/{id}")
     @Operation(summary = "Get milestone detail")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER', 'STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<MilestoneResponse>> getDetail(@PathVariable Long id) {
         return ResponseEntity.ok(
                 Response.ok("Milestone retrieved successfully", milestoneService.getDetail(id))
@@ -83,7 +83,7 @@ public class MilestoneController {
 
     @PutMapping("/milestones/{id}")
     @Operation(summary = "Update milestone")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<MilestoneResponse>> updateMilestone(
             @PathVariable Long id,
             @Valid @RequestBody UpdateMilestoneRequest request

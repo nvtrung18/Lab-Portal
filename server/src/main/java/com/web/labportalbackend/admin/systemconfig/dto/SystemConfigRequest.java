@@ -6,6 +6,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +29,9 @@ public class SystemConfigRequest {
     @Valid @NotNull @Schema(description = "Notification availability and delivery controls") private NotificationConfig notification;
     @Valid @NotNull @Schema(description = "Retention periods for operational records") private RetentionConfig retention;
     @Valid @NotNull @Schema(description = "Operational log presentation limits") private OperationalConfig operational;
+    @Valid @Size(max = 50)
+    @Schema(description = "Extra policies added by an administrator. They are stored and returned as-is; the backend does not enforce them yet. Missing or null means none.")
+    private List<CustomPolicy> customPolicies = new ArrayList<>();
 
     @JsonIgnore private final Map<String, JsonNode> unknownFields = new LinkedHashMap<>();
 
@@ -110,6 +115,18 @@ public class SystemConfigRequest {
     public static class OperationalConfig extends StrictSection {
         @Schema(description = "Maximum operational log entries returned in one page") private int maxPageSize;
         @Schema(description = "Whether bounded face failure reason codes may be returned") private boolean includeFailureReasonCodes;
+    }
+
+    /** An administrator-defined policy entry. Only stored; no backend rule reads it yet. */
+    @Data @NoArgsConstructor
+    public static class CustomPolicy extends StrictSection {
+        @NotNull @Schema(description = "Client-generated identifier, unique within the list (letters, digits, '-' and '_')") private String id;
+        @NotNull @Schema(description = "Policy group the entry belongs to: account, lab, booking, upload, research, ai, face, qrFallback, retention or operational") private String section;
+        @NotNull @Schema(description = "Display name, 1 to 100 characters") private String name;
+        @NotNull @Schema(description = "Value type: NUMBER, BOOLEAN or TEXT") private String valueType;
+        @NotNull @Schema(description = "Value as text; must be a finite number for NUMBER, true or false for BOOLEAN, at most 500 characters for TEXT") private String value;
+        @Schema(description = "Optional unit shown next to the value, at most 30 characters") private String unit;
+        @Schema(description = "Optional description, at most 300 characters") private String description;
     }
 
     @Data

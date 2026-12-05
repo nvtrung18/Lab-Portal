@@ -47,7 +47,7 @@ public class ReportController {
 
     @GetMapping("/milestones/{id}/reports")
     @Operation(summary = "Get report submission history by milestone")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER', 'STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<List<ReportResponse>>> getReportsByMilestone(@PathVariable Long id) {
         return ResponseEntity.ok(
                 Response.ok("Reports retrieved successfully", reportService.getReportsByMilestone(id))
@@ -65,7 +65,7 @@ public class ReportController {
 
     @GetMapping("/tasks/{id}/reports")
     @Operation(summary = "Get report versions by task")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER', 'STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<List<ReportResponse>>> getReportsByTask(@PathVariable Long id) {
         return ResponseEntity.ok(
                 Response.ok("Reports retrieved successfully", reportService.getReportsByTask(id))
@@ -74,7 +74,7 @@ public class ReportController {
 
     @GetMapping("/reports/{id}/file")
     @Operation(summary = "Download an authorized task report attachment")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER', 'STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Resource> downloadReportFile(@PathVariable Long id) {
         ReportFileDownload file = reportService.downloadReportFile(id);
         String contentDisposition = ContentDisposition.attachment()
@@ -92,7 +92,7 @@ public class ReportController {
 
     @GetMapping({"/groups/{id}/reports", "/research-groups/{id}/reports"})
     @Operation(summary = "Get member report submissions by group")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER', 'STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<List<ReportResponse>>> getReportsByGroup(@PathVariable Long id) {
         return ResponseEntity.ok(
                 Response.ok("Group reports retrieved successfully", reportService.getReportsByGroup(id))
@@ -110,7 +110,7 @@ public class ReportController {
 
     @GetMapping("/labs/{id}/reports/pending-review")
     @Operation(summary = "Get reports awaiting final review in a managed laboratory")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<List<ReportResponse>>> getPendingManagerReviewByLab(@PathVariable Long id) {
         return ResponseEntity.ok(
                 Response.ok("Pending reports retrieved successfully", reportService.getPendingManagerReviewByLab(id))
@@ -138,7 +138,7 @@ public class ReportController {
 
     @PatchMapping("/reports/{id}/manager-review")
     @Operation(summary = "Make final manager decision for a reviewed report")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ManagerReviewResponse> managerReview(
             @PathVariable Long id,
             @Valid @RequestBody ManagerReviewReportRequest request

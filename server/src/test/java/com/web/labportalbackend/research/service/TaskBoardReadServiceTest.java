@@ -1,7 +1,6 @@
 package com.web.labportalbackend.research.service;
 
 import com.web.labportalbackend.auth.entity.User;
-import com.web.labportalbackend.auth.entity.Role;
 import com.web.labportalbackend.auth.repository.UserRepository;
 import com.web.labportalbackend.common.exception.ResourceNotFoundException;
 import com.web.labportalbackend.research.dto.response.ProjectTaskBoardResponse;
@@ -17,6 +16,7 @@ import com.web.labportalbackend.research.repository.GroupMemberRepository;
 import com.web.labportalbackend.research.repository.GroupRepository;
 import com.web.labportalbackend.research.repository.ProjectRepository;
 import com.web.labportalbackend.research.repository.TaskRepository;
+import com.web.labportalbackend.research.security.ProjectAccessService;
 import com.web.labportalbackend.research.security.TaskPermissionHelper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.AfterEach;
@@ -45,6 +45,7 @@ class TaskBoardReadServiceTest {
     @Mock GroupMemberRepository groupMemberRepository;
     @Mock UserRepository userRepository;
     @Mock TaskPermissionHelper permissionHelper;
+    @Mock ProjectAccessService projectAccessService;
     @Mock Authentication authentication;
     @InjectMocks TaskBoardReadService service;
 
@@ -104,11 +105,11 @@ class TaskBoardReadServiceTest {
     void managerUsesProjectScopedQueryAndCannotReadAnotherLabProject() {
         authenticate("manager");
         User manager = activeUser(2L);
-        manager.addRole(new Role("LAB_MANAGER", "manager"));
         ProjectEntity project = project(50L, 1L);
         when(userRepository.findByUsername("manager")).thenReturn(Optional.of(manager));
         when(projectRepository.findByIdAndDeletedFalseAndActiveTrue(50L)).thenReturn(Optional.of(project));
         when(permissionHelper.canViewProjectBoard(2L, project)).thenReturn(true);
+        when(projectAccessService.canManage(manager, project)).thenReturn(true);
         when(taskRepository.findBoardTasksForManager(50L, null, null, null, null, null, false, false))
                 .thenReturn(List.of());
 
@@ -374,11 +375,11 @@ class TaskBoardReadServiceTest {
     private ProjectEntity setupManager() {
         authenticate("manager");
         User manager = activeUser(2L);
-        manager.addRole(new Role("LAB_MANAGER", "manager"));
         ProjectEntity project = project(50L, 1L);
         when(userRepository.findByUsername("manager")).thenReturn(Optional.of(manager));
         when(projectRepository.findByIdAndDeletedFalseAndActiveTrue(50L)).thenReturn(Optional.of(project));
         when(permissionHelper.canViewProjectBoard(2L, project)).thenReturn(true);
+        when(projectAccessService.canManage(manager, project)).thenReturn(true);
         return project;
     }
 

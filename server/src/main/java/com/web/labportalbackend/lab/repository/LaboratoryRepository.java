@@ -23,10 +23,14 @@ public interface LaboratoryRepository extends JpaRepository<Laboratory, Long> {
 
     @Query("""
             SELECT new com.web.labportalbackend.ai.context.AiLabContext$Laboratory(l.id, l.labName, l.status)
-            FROM Membership m JOIN m.laboratory l
-            WHERE m.user.id = :actorId
-              AND m.active = true AND m.deleted = false
-              AND l.active = true AND l.deleted = false
+            FROM Laboratory l
+            WHERE l.active = true AND l.deleted = false
+              AND EXISTS (SELECT p.id FROM ProjectEntity p
+                          WHERE p.deleted = false AND p.active = true AND p.approvedAt IS NOT NULL AND p.lab.id = l.id
+                            AND (p.manager.id = :actorId OR p.secretary.id = :actorId
+                                 OR EXISTS (SELECT pm.id FROM ProjectMemberEntity pm
+                                            WHERE pm.project.id = p.id AND pm.user.id = :actorId
+                                              AND pm.active = true AND pm.deleted = false)))
             ORDER BY l.id ASC
             """)
     List<AiLabContext.Laboratory> findAiCandidateLabsForStudent(
@@ -38,6 +42,14 @@ public interface LaboratoryRepository extends JpaRepository<Laboratory, Long> {
             ORDER BY l.id ASC
             """)
     List<AiLabContext.Laboratory> findAiCandidateLabsForManager(@Param("actorId") Long actorId, Pageable pageable);
+
+    /** Laboratories that facility staff and the admin tier work on; the caller has already checked the role. */
+    @Query("""
+            SELECT new com.web.labportalbackend.ai.context.AiLabContext$Laboratory(l.id, l.labName, l.status, l.capacity)
+            FROM Laboratory l WHERE l.active = true AND l.deleted = false
+            ORDER BY l.id ASC
+            """)
+    List<AiLabContext.Laboratory> findAiCandidateLabsForFacilityStaff(Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_READ)
     @EntityGraph(type = EntityGraph.EntityGraphType.FETCH)
@@ -70,6 +82,8 @@ public interface LaboratoryRepository extends JpaRepository<Laboratory, Long> {
     );
 
     Optional<Laboratory> findByLabName(String labName);
+
+    Optional<Laboratory> findFirstByDeletedFalseOrderByIdAsc();
 
     Optional<Laboratory> findFirstByManagerIdAndDeletedFalse(Long managerId);
 
@@ -106,8 +120,9 @@ public interface LaboratoryRepository extends JpaRepository<Laboratory, Long> {
     /** Authorization anchor for managed-lab aggregates, which otherwise return zero counts. */
     @Query("""
             SELECT COUNT(l) > 0
-            FROM Laboratory l JOIN l.manager m
+            FROM Laboratory l, User m
             WHERE l.id = :labId AND m.id = :actorId
+              AND (l.manager.id = :actorId OR :selectedRoleName IN ('FACILITY_MANAGER', 'ADMIN'))
               AND l.active = true AND l.deleted = false
               AND m.active = true AND m.deleted = false
               AND m.status = com.web.labportalbackend.common.enums.UserStatus.ACTIVE

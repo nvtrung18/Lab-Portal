@@ -8,8 +8,7 @@ import com.web.labportalbackend.admin.audit.enums.AuditAction;
 import com.web.labportalbackend.admin.audit.enums.AuditModule;
 import com.web.labportalbackend.admin.audit.service.AuditLogService;
 import com.web.labportalbackend.common.exception.ResourceNotFoundException;
-import com.web.labportalbackend.lab.entity.Laboratory;
-import com.web.labportalbackend.lab.repository.LaboratoryRepository;
+import com.web.labportalbackend.research.security.ProjectAccessService;
 import com.web.labportalbackend.research.dto.request.SubmitProductRequest;
 import com.web.labportalbackend.research.dto.response.ProductResponse;
 import com.web.labportalbackend.research.dto.response.ProductFileDownload;
@@ -73,7 +72,7 @@ public class ProductServiceImpl implements ProductService {
     private final ProjectRepository projectRepository;
     private final GroupRepository groupRepository;
     private final GroupMemberRepository groupMemberRepository;
-    private final LaboratoryRepository laboratoryRepository;
+    private final ProjectAccessService projectAccessService;
     private final UserRepository userRepository;
     private final LogService logService;
     private final ResearchLogService researchLogService;
@@ -169,8 +168,7 @@ public class ProductServiceImpl implements ProductService {
             throw new AccessDeniedException("Research group is not assigned to a project");
         }
         User currentUser = getCurrentUser();
-        if (currentUser.hasRole("LAB_MANAGER")) {
-            canManagerViewProjectProducts(project, currentUser);
+        if (projectAccessService.canManage(currentUser, project)) {
             return toResponses(productRepository.findByGroupIdAndDeletedFalseAndActiveTrueOrderByCreatedAtDescVersionDesc(groupId));
         }
 
@@ -266,15 +264,7 @@ public class ProductServiceImpl implements ProductService {
     }
 
     private boolean canManagerViewProjectProducts(ProjectEntity project, User currentUser) {
-        if (currentUser.hasRole("LAB_MANAGER")) {
-            Laboratory managedLab = laboratoryRepository.findFirstByManagerIdAndDeletedFalse(currentUser.getId())
-                    .orElseThrow(() -> new AccessDeniedException("Lab manager is not assigned to any lab"));
-            if (project.getLab() != null && managedLab.getId().equals(project.getLab().getId())) {
-                return true;
-            }
-            throw new AccessDeniedException("Cannot access products from another lab");
-        }
-        return false;
+        return projectAccessService.canManage(currentUser, project);
     }
 
     private void assertStudentCanViewProjectProducts(ProjectEntity project, User currentUser) {

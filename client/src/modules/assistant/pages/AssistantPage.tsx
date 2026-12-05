@@ -1,8 +1,9 @@
 import axios from 'axios';
-import { Bot, BookOpen, CalendarClock, Check, LoaderCircle, MessageSquare, Plus, Send, Sparkles, Trash2, UserRound, X } from 'lucide-react';
+import { Bot, BookOpen, CalendarClock, Check, Copy, LoaderCircle, MessageSquare, Plus, Send, Sparkles, Trash2, UserRound, X } from 'lucide-react';
 import { FormEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { Button, ConfirmDialog, toast } from '../../../shared/components';
+import { useAuth } from '../../auth/hooks/useAuth';
+import { Button, ConfirmDialog, PageHeader, toast } from '../../../shared/components';
 import { translateBackendMessage, useI18n } from '../../../shared/i18n';
 import type { Response } from '../../../shared/types';
 import {
@@ -12,6 +13,8 @@ import {
   useResolveAssistantAction,
   useUnifiedAssistantChat,
 } from '../hooks';
+import { AssistantMarkdown, answerToPlainText } from '../components/AssistantMarkdown';
+import { suggestionKeysForRoles } from '../suggestions';
 import type { AssistantConversationDetail, UnifiedChatResponse } from '../types';
 
 interface ChatTurn {
@@ -81,15 +84,34 @@ function AssistantAnswer({ response, actionError, actionPending, locale, t, onRe
   locale: 'vi' | 'en';
   onResolve: (suggestionId: number, decision: 'confirm' | 'cancel') => void;
 }) {
+  const [copied, setCopied] = useState(false);
+  const copyAnswer = async () => {
+    try {
+      await navigator.clipboard.writeText(answerToPlainText(response.answer));
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      toast.error(t('assistant.copyFailed'));
+    }
+  };
   return (
     <div className="min-w-0 flex-1">
       <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
-        <span className="rounded-full bg-slate-200 px-2 py-1 font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+        <span className="rounded-full bg-teal-50 px-2 py-1 font-semibold text-teal-800 dark:bg-teal-950/50 dark:text-teal-200">
           {responseLabel(response, t)}
         </span>
         {response.assistantKey ? <span className="text-slate-500 dark:text-slate-400">{assistantDisplayName(response.assistantKey, t)}</span> : null}
+        <button
+          aria-label={t('assistant.copy')}
+          className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-slate-500 transition-colors duration-200 hover:bg-slate-200 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+          onClick={() => { void copyAnswer(); }}
+          type="button"
+        >
+          {copied ? <Check aria-hidden="true" className="h-3.5 w-3.5" /> : <Copy aria-hidden="true" className="h-3.5 w-3.5" />}
+          {copied ? t('assistant.copied') : t('assistant.copy')}
+        </button>
       </div>
-      <p className="whitespace-pre-wrap break-words text-sm leading-7 text-slate-700 dark:text-slate-200">{response.answer}</p>
+      <div data-testid="assistant-answer"><AssistantMarkdown text={response.answer} /></div>
       {response.actionPreview ? (
         <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 shadow-sm dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
           <p className="flex items-center gap-2 font-semibold"><CalendarClock aria-hidden="true" className="h-4 w-4" /> {t('assistant.previewSlot')}</p>
@@ -135,6 +157,8 @@ function AssistantAnswer({ response, actionError, actionPending, locale, t, onRe
 
 export function AssistantPage() {
   const { locale, t } = useI18n();
+  const { user } = useAuth();
+  const suggestions = suggestionKeysForRoles(user?.roles);
   const [input, setInput] = useState('');
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [conversationId, setConversationId] = useState<number | null>(null);
@@ -180,7 +204,11 @@ export function AssistantPage() {
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const question = input.trim();
+    sendQuestion(input);
+  };
+
+  const sendQuestion = (rawQuestion: string) => {
+    const question = rawQuestion.trim();
     if (!question || chatMutation.isPending || actionMutation.isPending) {
       if (!question) setValidationError(t('assistant.validationQuestion'));
       return;
@@ -282,10 +310,7 @@ export function AssistantPage() {
 
   return (
     <section className="mx-auto max-w-6xl">
-      <header className="mb-6">
-        <p className="flex items-center gap-2 text-sm font-semibold tracking-normal text-slate-500 dark:text-slate-400"><Bot aria-hidden="true" className="h-4 w-4" /> {t('common.aiAssistant')}</p>
-        <h1 className="mt-1 text-2xl font-semibold text-slate-950 dark:text-white">{t('assistant.title')}</h1>
-      </header>
+      <PageHeader className="mb-6" icon={Bot} title={t('assistant.title')} />
 
       <div className="grid min-h-[560px] min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900 md:min-h-[680px] md:grid-cols-[260px_minmax(0,1fr)]">
         <aside className="border-b border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950 md:border-b-0 md:border-r">
@@ -348,9 +373,26 @@ export function AssistantPage() {
             </div>
           ) : null}
           {turns.length === 0 ? (
-            <div className="flex min-h-64 flex-col sm:min-h-96 items-center justify-center text-center">
-              <Sparkles aria-hidden="true" className="h-9 w-9 text-slate-400" />
+            <div className="flex min-h-64 flex-col items-center justify-center text-center sm:min-h-96">
+              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-teal-50 text-teal-700 dark:bg-teal-950/50 dark:text-teal-300">
+                <Sparkles aria-hidden="true" className="h-6 w-6" />
+              </span>
               <h2 className="mt-4 text-lg font-semibold text-slate-950 dark:text-white">{t('assistant.empty')}</h2>
+              <p className="mt-1 max-w-md text-sm text-slate-500 dark:text-slate-400">{t('assistant.emptyHint')}</p>
+              <ul aria-label={t('assistant.suggestionsLabel')} className="mt-5 flex max-w-2xl flex-wrap justify-center gap-2">
+                {suggestions.map((key) => (
+                  <li key={key}>
+                    <button
+                      className="min-h-10 rounded-full border border-slate-300 bg-white px-4 py-2 text-sm text-slate-700 transition-colors duration-200 hover:border-teal-500 hover:bg-teal-50 hover:text-teal-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-teal-500 dark:hover:bg-teal-950/40"
+                      disabled={chatMutation.isPending || actionMutation.isPending}
+                      onClick={() => sendQuestion(t(key))}
+                      type="button"
+                    >
+                      {t(key)}
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </div>
           ) : turns.map((turn) => (
             <article className="space-y-3" key={turn.id}>
@@ -382,10 +424,11 @@ export function AssistantPage() {
           <label className="sr-only" htmlFor="assistant-input">{t('assistant.question')}</label>
           <textarea
             id="assistant-input"
-            className="min-h-24 w-full resize-y rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-950 shadow-sm outline-none transition-colors duration-200 focus:border-slate-500 focus-visible:ring-2 focus-visible:ring-slate-500 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+            className="min-h-20 w-full resize-y rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-950 shadow-sm outline-none transition-colors duration-200 focus:border-slate-500 focus-visible:ring-2 focus-visible:ring-slate-500 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
             disabled={chatMutation.isPending || actionMutation.isPending}
             maxLength={32768}
             placeholder={t('assistant.placeholder')}
+            rows={3}
             value={input}
             onChange={(event) => { setInput(event.target.value); setValidationError(''); }}
             onKeyDown={(event) => {
@@ -396,7 +439,8 @@ export function AssistantPage() {
             }}
           />
           {validationError ? <p className="mt-2 text-sm font-medium text-red-700 dark:text-red-300" role="alert">{validationError}</p> : null}
-          <div className="mt-3 flex items-center justify-end gap-3">
+          <div className="mt-3 flex items-center justify-between gap-3">
+            <p className="hidden text-xs text-slate-500 dark:text-slate-400 sm:block">{t('assistant.inputHint')}</p>
             <Button loading={chatMutation.isPending} loadingText={t('assistant.answering')} type="submit"><Send aria-hidden="true" className="h-4 w-4" /> {t('assistant.submit')}</Button>
           </div>
           </form>

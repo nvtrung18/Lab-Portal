@@ -1,25 +1,19 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
 import { useEffect, useId, useMemo, useState, type ChangeEvent } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 
 import { Button, Modal } from '../../../shared/components';
-import { queryKeys } from '../../../shared/api';
 import type { Response } from '../../../shared/types';
 import { useI18n, translateBackendMessage } from '../../../shared/i18n';
-import { getLabById, type LabResponse } from '../api';
 import { useApplyLab } from '../hooks';
-import { LABS_QUERY_KEY } from '../hooks/useLabs';
-import { isLabActive } from '../utils/labStatus';
 
 type ApplyFormValues = { cvUrl?: string };
 
 interface ApplyModalProps {
-  labId: number | null;
-  labName?: string;
-  labStatus?: LabResponse['status'];
+  projectId: number | null;
+  projectTitle?: string;
   onClose: () => void;
 }
 
@@ -61,10 +55,9 @@ function validateCvFile(file: File, t: ReturnType<typeof useI18n>['t']) {
   return null;
 }
 
-export function ApplyModal({ labId, labStatus, onClose }: ApplyModalProps) {
+export function ApplyModal({ projectId, onClose }: ApplyModalProps) {
   const { t } = useI18n();
   const formId = useId();
-  const queryClient = useQueryClient();
   const applyMutation = useApplyLab();
   const applySchema = useMemo(() => z.object({
     cvUrl: z
@@ -91,16 +84,16 @@ export function ApplyModal({ labId, labStatus, onClose }: ApplyModalProps) {
   });
 
   useEffect(() => {
-    if (labId) {
+    if (projectId) {
       reset({ cvUrl: '' });
       setServerError(null);
       setSelectedFile(null);
       setFileError(null);
       setFileInputKey((value) => value + 1);
     }
-  }, [labId, reset]);
+  }, [projectId, reset]);
 
-  if (!labId) {
+  if (!projectId) {
     return null;
   }
 
@@ -140,26 +133,8 @@ export function ApplyModal({ labId, labStatus, onClose }: ApplyModalProps) {
         return;
       }
 
-      if (labStatus && !isLabActive({ status: labStatus })) {
-        setServerError(t('lab.apply.inactive'));
-        void queryClient.invalidateQueries({ queryKey: LABS_QUERY_KEY });
-        return;
-      }
-
-      const latestLab = await queryClient.fetchQuery({
-        queryKey: queryKeys.labs.detail(labId),
-        queryFn: () => getLabById(labId),
-        staleTime: 0,
-      });
-
-      if (!isLabActive(latestLab)) {
-        setServerError(t('lab.apply.inactive'));
-        void queryClient.invalidateQueries({ queryKey: LABS_QUERY_KEY });
-        return;
-      }
-
       await applyMutation.mutateAsync({
-        labId,
+        projectId,
         cvUrl: cvUrl || undefined,
         cvFile: selectedFile,
       });

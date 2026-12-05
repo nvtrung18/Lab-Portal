@@ -6,6 +6,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -15,6 +16,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.web.labportalbackend.ai.enums.AiAssistantDomain;
 import com.web.labportalbackend.ai.rag.dto.response.AiRagDocumentResponse;
 import com.web.labportalbackend.ai.rag.enums.AiRagVisibility;
+import com.web.labportalbackend.ai.rag.dto.response.AiRagExtractedTextResponse;
+import com.web.labportalbackend.ai.rag.service.AiRagFileTextExtractor;
 import com.web.labportalbackend.ai.rag.service.AiRagIngestionService;
 import com.web.labportalbackend.auth.security.JwtAuthenticationFilter;
 import org.junit.jupiter.api.Test;
@@ -40,6 +43,29 @@ class AiRagDocumentControllerTest {
 
     @Autowired private MockMvc mockMvc;
     @MockitoBean private AiRagIngestionService ingestionService;
+    @MockitoBean private AiRagFileTextExtractor fileTextExtractor;
+
+    @Test
+    void facilityManagerCanExtractTextFromAnUploadAndAnOutsiderCannot() throws Exception {
+        var file = new org.springframework.mock.web.MockMultipartFile(
+                "file", "policy.txt", "text/plain", "Quy dinh".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        when(fileTextExtractor.extract(any())).thenReturn(new AiRagExtractedTextResponse("policy.txt", "TEXT", "Quy dinh", 8));
+
+        mockMvc.perform(multipart("/api/ai/rag/documents/extract").file(file)
+                        .contextPath("/api")
+                        .with(csrf())
+                        .with(user("facility").roles("FACILITY_MANAGER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.format").value("TEXT"))
+                .andExpect(jsonPath("$.data.characters").value(8));
+        mockMvc.perform(multipart("/api/ai/rag/documents/extract").file(file)
+                        .contextPath("/api")
+                        .with(csrf())
+                        .with(user("outsider").roles("GUEST")))
+                .andExpect(status().isForbidden());
+
+        verify(fileTextExtractor).extract(any());
+    }
 
     @Test
     void laboratoryManagerCanSubmitAValidScopedDocument() throws Exception {
@@ -59,11 +85,27 @@ class AiRagDocumentControllerTest {
     }
 
     @Test
-    void studentCannotReachIngestionService() throws Exception {
+    void aStudentReachesTheServiceWhichEnforcesTheScopeOfTheDocument() throws Exception {
+        when(ingestionService.ingest(any())).thenThrow(
+                new org.springframework.security.access.AccessDeniedException("Managed laboratory ownership is required"));
+
         mockMvc.perform(post("/api/ai/rag/documents")
                         .contextPath("/api")
                         .with(csrf())
                         .with(user("student").roles("STUDENT"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validBody()))
+                .andExpect(status().isForbidden());
+
+        verify(ingestionService).ingest(any());
+    }
+
+    @Test
+    void anOutsiderCannotReachIngestionService() throws Exception {
+        mockMvc.perform(post("/api/ai/rag/documents")
+                        .contextPath("/api")
+                        .with(csrf())
+                        .with(user("outsider").roles("GUEST"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(validBody()))
                 .andExpect(status().isForbidden());
@@ -111,11 +153,11 @@ class AiRagDocumentControllerTest {
     }
 
     @Test
-    void studentCannotReindexOrRevokeDocuments() throws Exception {
+    void anOutsiderCannotReindexOrRevokeDocuments() throws Exception {
         mockMvc.perform(put("/api/ai/rag/documents/100")
                         .contextPath("/api")
                         .with(csrf())
-                        .with(user("student").roles("STUDENT"))
+                        .with(user("outsider").roles("GUEST"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(validBody().replace("\"version\":1", "\"version\":2")))
                 .andExpect(status().isForbidden());
@@ -123,7 +165,7 @@ class AiRagDocumentControllerTest {
         mockMvc.perform(delete("/api/ai/rag/documents/100")
                         .contextPath("/api")
                         .with(csrf())
-                        .with(user("student").roles("STUDENT")))
+                        .with(user("outsider").roles("GUEST")))
                 .andExpect(status().isForbidden());
 
         verifyNoInteractions(ingestionService);

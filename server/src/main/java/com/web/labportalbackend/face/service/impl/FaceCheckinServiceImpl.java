@@ -74,6 +74,7 @@ public class FaceCheckinServiceImpl implements FaceCheckinService {
     private final FaceCheckinWriter writer;
     private final ObjectMapper objectMapper;
     private final CheckinService checkinService;
+    private final com.web.labportalbackend.lab.security.FacilityAccessService facilityAccessService;
 
     @Override
     public List<FaceCheckinCandidateResponse> candidates() {
@@ -306,8 +307,8 @@ public class FaceCheckinServiceImpl implements FaceCheckinService {
         }
         User actor = userRepository.findByEmailOrUsername(authentication.getName(), authentication.getName())
                 .orElseThrow(() -> new AccessDeniedException("Authenticated user not found"));
-        if (!actor.hasRole("LAB_MANAGER")) {
-            throw new AccessDeniedException("Face check-in operation is limited to laboratory managers");
+        if (!facilityAccessService.canManageFacility(actor)) {
+            throw new AccessDeniedException("Face check-in operation is limited to facility managers");
         }
         return actor;
     }

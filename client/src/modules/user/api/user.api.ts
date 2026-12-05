@@ -1,6 +1,13 @@
 import { apiClient } from '../../../shared/api';
 import type { Response } from '../../../shared/types';
 
+export interface UserProjectMembershipResponse {
+  projectId: number;
+  projectTitle: string;
+  role: 'LEAD' | 'SECRETARY' | 'MEMBER';
+  approved: boolean;
+}
+
 export interface UserProfileResponse {
   id: number;
   email: string;
@@ -11,6 +18,9 @@ export interface UserProfileResponse {
   status?: string;
   roles: string[];
   memberships?: UserMembershipResponse[];
+  /** True when the user leads, assists or belongs to an approved project (Member); false for a Guest. */
+  member?: boolean;
+  projectMemberships?: UserProjectMembershipResponse[];
   researchGroupMemberships?: UserResearchGroupMembershipResponse[];
   groupMemberships?: UserResearchGroupMembershipResponse[];
   researchGroups?: UserResearchGroupMembershipResponse[];

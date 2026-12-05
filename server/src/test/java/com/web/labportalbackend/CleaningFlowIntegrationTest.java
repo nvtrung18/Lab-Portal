@@ -15,7 +15,7 @@ import com.web.labportalbackend.common.enums.BookingStatus;
 import com.web.labportalbackend.common.enums.CleaningStatus;
 import com.web.labportalbackend.lab.entity.Laboratory;
 import com.web.labportalbackend.lab.repository.LaboratoryRepository;
-import com.web.labportalbackend.lab.repository.MembershipRepository;
+import com.web.labportalbackend.research.repository.ProjectRepository;
 import com.web.labportalbackend.notification.service.NotificationEmitter;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -27,7 +27,9 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class CleaningFlowIntegrationTest {
@@ -39,23 +41,30 @@ class CleaningFlowIntegrationTest {
         UserRepository userRepository = mock(UserRepository.class);
         LaboratoryRepository laboratoryRepository = mock(LaboratoryRepository.class);
         BookingRepository bookingRepository = mock(BookingRepository.class);
-        MembershipRepository membershipRepository = mock(MembershipRepository.class);
+        ProjectRepository projectRepository = mock(ProjectRepository.class);
         NotificationEmitter notificationEmitter = mock(NotificationEmitter.class);
         BookingOutboxService bookingOutboxService = mock(BookingOutboxService.class);
+        com.web.labportalbackend.lab.service.FacilityNotificationService facilityNotificationService =
+                mock(com.web.labportalbackend.lab.service.FacilityNotificationService.class);
         CleaningServiceImpl cleaningService = new CleaningServiceImpl(
                 cleaningRepository,
                 timeSlotRepository,
                 userRepository,
                 laboratoryRepository,
                 bookingRepository,
-                membershipRepository,
+                projectRepository,
                 notificationEmitter,
-                bookingOutboxService
+                bookingOutboxService,
+                com.web.labportalbackend.lab.security.TestFacilityAccess.service(),
+                facilityNotificationService,
+                mock(com.web.labportalbackend.common.email.AfterCommitEmailSender.class)
         );
 
         Map<Long, CleaningEntity> cleanings = new HashMap<>();
         TimeSlot slot = new TimeSlot();
         slot.setId(7L);
+        slot.setStartTime(java.time.Instant.parse("2026-12-05T01:00:00Z"));
+        slot.setEndTime(java.time.Instant.parse("2026-12-05T03:00:00Z"));
         Laboratory lab = new Laboratory();
         lab.setId(2L);
         lab.setCleaningRotationRound(1);
@@ -118,6 +127,13 @@ class CleaningFlowIntegrationTest {
         );
         CleaningResponse completed = cleaningService.confirmCompleted(created.getId());
         assertEquals(CleaningStatus.DONE, completed.getStatus());
+        // A manual assignment tells the student; finishing tells the people in charge.
+        verify(notificationEmitter).emit(eq(3L),
+                eq(com.web.labportalbackend.notification.enums.NotificationEventType.CLEANING_TASK_ASSIGNED),
+                any(), any(), any(), any(), any());
+        verify(facilityNotificationService).notifyFacilityManagers(
+                eq(com.web.labportalbackend.notification.enums.NotificationEventType.CLEANING_TASK_COMPLETED),
+                any(), any(), any(), any(), eq(true));
         assertNotNull(completed.getCompletedAt());
         assertEquals(1, cleanings.get(created.getId()).getRotationRound());
         SecurityContextHolder.clearContext();

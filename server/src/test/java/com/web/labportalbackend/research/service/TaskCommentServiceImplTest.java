@@ -64,7 +64,8 @@ class TaskCommentServiceImplTest {
     @AfterEach void clearAuthentication() { SecurityContextHolder.clearContext(); }
 
     @Test void managerLeaderMemberAndAssigneePathsSaveAndMap() {
-        assertSuccess(user(2L, "manager", "LAB_MANAGER"), null, "LAB_MANAGER");
+        when(taskPermissionHelper.isManagerOfTaskProjectOrLab(2L, task)).thenReturn(true);
+        assertSuccess(user(2L, "lead", "PROJECT_LEAD"), null, "PROJECT_MANAGER");
         assertSuccess(user(7L, "student", "STUDENT"), GroupRole.LEADER, "STUDENT");
         assertSuccess(user(7L, "student", "STUDENT"), GroupRole.MEMBER, "STUDENT");
         when(groupMemberRepository.findActiveRoleByGroupIdAndUserId(4L, 7L)).thenReturn(Optional.empty());

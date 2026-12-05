@@ -22,7 +22,7 @@ public class StatsController {
     private final StatsService statsService;
 
     @GetMapping(value = "/projects/{projectId}/stats", params = "type=overview")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER', 'STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Get project stats overview")
     public ResponseEntity<Response<ProjectStatsOverviewResponse>> getProjectStats(
             @PathVariable Long projectId,

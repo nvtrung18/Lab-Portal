@@ -61,7 +61,7 @@ public class BookingController {
     }
 
     @PatchMapping("/bookings/{id}/review")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','FACILITY_MANAGER','PROJECT_APPROVER')")
     @Operation(summary = "Review booking", description = "Approve or reject a pending booking")
     public ResponseEntity<Response<BookingResponse>> reviewBooking(
             @PathVariable Long id,
@@ -71,14 +71,14 @@ public class BookingController {
     }
 
     @GetMapping("/slots/{slotId}/registrations")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','FACILITY_MANAGER','PROJECT_APPROVER')")
     @Operation(summary = "Get slot registrations", description = "Get bookings registered for a time slot")
     public ResponseEntity<Response<List<BookingResponse>>> getSlotRegistrations(@PathVariable Long slotId) {
         return ResponseEntity.ok(Response.ok("Slot registrations retrieved successfully", bookingService.getBookingsBySlot(slotId)));
     }
 
     @GetMapping("/slots/{slotId}/bookings")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','FACILITY_MANAGER','PROJECT_APPROVER')")
     @Operation(summary = "Get slot bookings", description = "Get bookings registered for a time slot")
     public ResponseEntity<Response<List<BookingResponse>>> getSlotBookings(@PathVariable Long slotId) {
         return ResponseEntity.ok(Response.ok("Slot bookings retrieved successfully", bookingService.getBookingsBySlot(slotId)));

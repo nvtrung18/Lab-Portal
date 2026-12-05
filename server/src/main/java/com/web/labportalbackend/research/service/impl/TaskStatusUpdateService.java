@@ -201,7 +201,7 @@ public class TaskStatusUpdateService {
     private Capabilities resolveCapabilities(User actor, TaskEntity task) {
         boolean usable = isUsable(actor);
         boolean student = usable && actor.hasRole("STUDENT");
-        boolean manager = usable && actor.hasRole("LAB_MANAGER")
+        boolean manager = usable
                 && taskPermissionHelper.isManagerOfTaskProjectOrLab(actor.getId(), task);
         boolean hasGroup = task != null && task.getGroupId() != null;
         boolean leader = student && hasGroup
@@ -223,9 +223,8 @@ public class TaskStatusUpdateService {
         boolean usable = isUsable(actor);
         boolean student = usable && actor.hasRole("STUDENT");
         boolean manager = usable
-                && actor.hasRole("LAB_MANAGER")
-                && taskPermissionHelper.isLaboratoryManagedByForStatusAuthorization(
-                        scope.laboratoryId(), actor.getId());
+                && taskPermissionHelper.isProjectManagedByForStatusAuthorization(
+                        scope.projectId(), actor.getId());
         GroupRole groupRole = student
                 ? taskPermissionHelper.findGroupRoleForStatusAuthorization(actor.getId(), task)
                 : null;

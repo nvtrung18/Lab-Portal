@@ -19,10 +19,15 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 @Service
 @RequiredArgsConstructor
@@ -30,6 +35,18 @@ public class SystemConfigServiceImpl implements SystemConfigService {
 
     private static final String GLOBAL_CONFIG_KEY = "GLOBAL_SYSTEM_CONFIG";
     private static final String UPDATE_DESCRIPTION = "Admin đã cập nhật cấu hình hệ thống.";
+
+    // Chính sách bổ sung do admin thêm: chỉ được lưu và trả lại, backend chưa áp dụng ở đâu cả.
+    private static final int MAX_CUSTOM_POLICIES = 50;
+    private static final int MAX_CUSTOM_NAME = 100;
+    private static final int MAX_CUSTOM_VALUE = 500;
+    private static final int MAX_CUSTOM_NUMBER = 40;
+    private static final int MAX_CUSTOM_UNIT = 30;
+    private static final int MAX_CUSTOM_DESCRIPTION = 300;
+    private static final Pattern CUSTOM_POLICY_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,63}");
+    private static final Set<String> CUSTOM_POLICY_SECTIONS = Set.of("account", "lab", "booking", "upload",
+            "research", "ai", "face", "qrFallback", "retention", "operational");
+    private static final Set<String> CUSTOM_POLICY_TYPES = Set.of("NUMBER", "BOOLEAN", "TEXT");
 
     private final SystemConfigRepository systemConfigRepository;
     private final UserRepository userRepository;
@@ -60,6 +77,8 @@ public class SystemConfigServiceImpl implements SystemConfigService {
         validateRequestShape(request);
         SystemConfigResponse config = toResponse(request);
         validate(config);
+        // Chỉ kiểm tra lúc ghi: lúc đọc không được làm mất cấu hình đã lưu vì một mục bổ sung.
+        validateCustomPolicies(config.customPolicies());
 
         User currentUser = getCurrentUser();
         SystemConfigEntity entity = systemConfigRepository.findByConfigKeyAndDeletedFalse(GLOBAL_CONFIG_KEY)
@@ -129,8 +148,95 @@ public class SystemConfigServiceImpl implements SystemConfigService {
                         request.getRetention().getAiUsageLogDays(), request.getRetention().getFaceCheckinLogDays(),
                         request.getRetention().getAuditLogDays()),
                 new SystemConfigResponse.OperationalConfig(request.getOperational().getMaxPageSize(),
-                        request.getOperational().isIncludeFailureReasonCodes())
+                        request.getOperational().isIncludeFailureReasonCodes()),
+                toCustomPolicies(request.getCustomPolicies())
         );
+    }
+
+    private List<SystemConfigResponse.CustomPolicy> toCustomPolicies(List<SystemConfigRequest.CustomPolicy> items) {
+        if (items == null) {
+            return List.of();
+        }
+        return items.stream()
+                .filter(Objects::nonNull)
+                .map(item -> new SystemConfigResponse.CustomPolicy(
+                        trimToEmpty(item.getId()),
+                        trimToEmpty(item.getSection()),
+                        trimToEmpty(item.getName()),
+                        trimToEmpty(item.getValueType()).toUpperCase(Locale.ROOT),
+                        normalizeCustomValue(item.getValueType(), item.getValue()),
+                        blankToNull(item.getUnit()),
+                        blankToNull(item.getDescription())))
+                .toList();
+    }
+
+    private String normalizeCustomValue(String valueType, String value) {
+        String trimmed = trimToEmpty(value);
+        return "BOOLEAN".equalsIgnoreCase(trimToEmpty(valueType)) ? trimmed.toLowerCase(Locale.ROOT) : trimmed;
+    }
+
+    private String trimToEmpty(String value) {
+        return value == null ? "" : value.trim();
+    }
+
+    private String blankToNull(String value) {
+        String trimmed = trimToEmpty(value);
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private void validateCustomPolicies(List<SystemConfigResponse.CustomPolicy> items) {
+        List<String> errors = new ArrayList<>();
+        if (items.size() > MAX_CUSTOM_POLICIES) {
+            errors.add("customPolicies tối đa " + MAX_CUSTOM_POLICIES + " mục.");
+        }
+        Set<String> ids = new HashSet<>();
+        for (int index = 0; index < items.size(); index++) {
+            SystemConfigResponse.CustomPolicy item = items.get(index);
+            String label = "customPolicies[" + index + "]";
+            if (!CUSTOM_POLICY_ID.matcher(item.id()).matches()) {
+                errors.add(label + ".id không hợp lệ (chữ, số, '-' hoặc '_', tối đa 64 ký tự).");
+            } else if (!ids.add(item.id())) {
+                errors.add(label + ".id bị trùng.");
+            }
+            if (!CUSTOM_POLICY_SECTIONS.contains(item.section())) {
+                errors.add(label + ".section không thuộc nhóm chính sách nào.");
+            }
+            if (item.name().isEmpty() || item.name().length() > MAX_CUSTOM_NAME) {
+                errors.add(label + ".name phải có từ 1 đến " + MAX_CUSTOM_NAME + " ký tự.");
+            }
+            if (!CUSTOM_POLICY_TYPES.contains(item.valueType())) {
+                errors.add(label + ".valueType phải là NUMBER, BOOLEAN hoặc TEXT.");
+            } else if (!validCustomValue(item.valueType(), item.value())) {
+                errors.add(label + ".value không hợp lệ với kiểu " + item.valueType() + ".");
+            }
+            if (item.unit() != null && item.unit().length() > MAX_CUSTOM_UNIT) {
+                errors.add(label + ".unit tối đa " + MAX_CUSTOM_UNIT + " ký tự.");
+            }
+            if (item.description() != null && item.description().length() > MAX_CUSTOM_DESCRIPTION) {
+                errors.add(label + ".description tối đa " + MAX_CUSTOM_DESCRIPTION + " ký tự.");
+            }
+        }
+        if (!errors.isEmpty()) {
+            throw new IllegalArgumentException(String.join(" ", errors));
+        }
+    }
+
+    private boolean validCustomValue(String valueType, String value) {
+        return switch (valueType) {
+            case "BOOLEAN" -> "true".equals(value) || "false".equals(value);
+            case "NUMBER" -> {
+                if (value.isEmpty() || value.length() > MAX_CUSTOM_NUMBER) {
+                    yield false;
+                }
+                try {
+                    new BigDecimal(value);
+                    yield true;
+                } catch (NumberFormatException ex) {
+                    yield false;
+                }
+            }
+            default -> value.length() <= MAX_CUSTOM_VALUE;
+        };
     }
 
     private void validate(SystemConfigResponse config) {
@@ -223,7 +329,8 @@ public class SystemConfigServiceImpl implements SystemConfigService {
                 config.qrFallback() == null ? defaults.qrFallback() : config.qrFallback(),
                 config.notification() == null ? defaults.notification() : config.notification(),
                 config.retention() == null ? defaults.retention() : config.retention(),
-                config.operational() == null ? defaults.operational() : config.operational());
+                config.operational() == null ? defaults.operational() : config.operational(),
+                config.customPolicies());
     }
 
     private String writeConfig(SystemConfigResponse config) {
@@ -282,6 +389,10 @@ public class SystemConfigServiceImpl implements SystemConfigService {
                 request.getNotification(), request.getRetention(), request.getOperational());
         if (sections.stream().anyMatch(section -> section == null || !section.getUnknownFields().isEmpty())) {
             throw new IllegalArgumentException("Unknown system config fields, including secret values, are not allowed");
+        }
+        List<SystemConfigRequest.CustomPolicy> custom = request.getCustomPolicies();
+        if (custom != null && custom.stream().anyMatch(item -> item == null || !item.getUnknownFields().isEmpty())) {
+            throw new IllegalArgumentException("Unknown fields in custom policies are not allowed");
         }
     }
 

@@ -33,7 +33,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import com.web.labportalbackend.notification.service.NotificationEmitter;
 
 @DataJpaTest
-@Import({FaceCheckinWriter.class, CheckinWindowPolicy.class})
+@Import({FaceCheckinWriter.class, CheckinWindowPolicy.class,
+        com.web.labportalbackend.lab.security.FacilityAccessService.class,
+        com.web.labportalbackend.auth.security.SystemAccessService.class})
 class FaceCheckinWriterIntegrationTest {
 
     @Autowired FaceCheckinWriter writer;
@@ -53,6 +55,11 @@ class FaceCheckinWriterIntegrationTest {
                 "Student", null, UserStatus.ACTIVE, new HashSet<>()));
         User manager = userRepository.save(new User("manager@example.test", "manager-face", "password",
                 "Manager", null, UserStatus.ACTIVE, new HashSet<>()));
+        com.web.labportalbackend.auth.entity.Role facilityRole =
+                new com.web.labportalbackend.auth.entity.Role("FACILITY_MANAGER", "Facility manager");
+        entityManager.persist(facilityRole);
+        manager.addRole(facilityRole);
+        userRepository.saveAndFlush(manager);
         Laboratory lab = laboratoryRepository.save(new Laboratory("Face Lab", null, "A-101", 20,
                 "AI", LabStatus.AVAILABLE, manager));
         Instant start = Instant.now().minusSeconds(60);

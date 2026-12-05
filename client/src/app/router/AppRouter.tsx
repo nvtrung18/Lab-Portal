@@ -3,7 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 
 import {
   AdminDashboardPage,
-  AdminLabsPage,
+  AdminProjectsPage,
   AdminSettingsPage,
   AdminUsersPage,
   AdminAuditLogPage,
@@ -19,26 +19,36 @@ import { LabSlotsPage, MyBookingsPage, SlotDetailPage } from '../../modules/book
 import {
   ApplicationListPage,
   CleaningPage,
-  LabMembersPage,
   LabListPage,
   LabOverviewPage,
 } from '../../modules/lab/pages';
 import { ManagerComplaintsPage, PenaltyPage } from '../../modules/penalty/pages';
 import { NotificationsPage } from '../../modules/notification/pages';
-import { FaceProfilePage } from '../../modules/face/pages';
 import { KnowledgePage } from '../../modules/knowledge/pages';
 import { OperationalLogsPage } from '../../modules/operations/pages';
-import { OtherPage, ProfilePage, StudentDashboardPage } from '../../modules/user/pages';
+import { OtherPage, ProfilePage, ProjectLeadDashboardPage, SeniorManagerDashboardPage, StudentDashboardPage } from '../../modules/user/pages';
 import { AdminLayout, AuthLayout, MainLayout } from '../../layouts';
-import { getStoredRole } from '../../shared/api';
+import { getStoredUser } from '../../shared/api';
 import { ForbiddenPage, LoadingState, NotFoundPage } from '../../shared/components';
-import { ADMIN, LAB_MANAGER, STUDENT } from '../../shared/constants/roles';
+import {
+  ADMIN,
+  FACILITY_MANAGER,
+  LAB_HEAD,
+  LAB_MANAGER,
+  PROJECT_APPROVER,
+  PROJECT_LEAD,
+  ROOT,
+  STUDENT,
+} from '../../shared/constants/roles';
+import { getPermissions } from '../../shared/auth/permissions';
 import { useI18n } from '../../shared/i18n';
 import { ActiveMembershipRoute } from './ActiveMembershipRoute';
 import { ProtectedRoute } from './ProtectedRoute';
 
 const AssistantPage = lazy(() => import('../../modules/assistant/pages/AssistantPage')
   .then((module) => ({ default: module.AssistantPage })));
+const RootPage = lazy(() => import('../../modules/admin/pages/RootPage')
+  .then((module) => ({ default: module.RootPage })));
 const AdminWebsitePage = lazy(() => import('../../modules/website/pages/AdminWebsitePage')
   .then((module) => ({ default: module.AdminWebsitePage })));
 const PublicWebsitePage = lazy(() => import('../../modules/website/pages/PublicWebsitePage')
@@ -47,6 +57,8 @@ const CheckInPage = lazy(() => import('../../modules/booking/pages/CheckInPage')
   .then((module) => ({ default: module.CheckInPage })));
 const ResearchPage = lazy(() => import('../../modules/research/pages/ResearchPage')
   .then((module) => ({ default: module.ResearchPage })));
+const MyProjectsPage = lazy(() => import('../../modules/research/pages/MyProjectsPage')
+  .then((module) => ({ default: module.MyProjectsPage })));
 const ResearchProjectDetailPage = lazy(() => import('../../modules/research/pages/ResearchProjectDetailPage')
   .then((module) => ({ default: module.ResearchProjectDetailPage })));
 const ResearchGroupDetailPage = lazy(() => import('../../modules/research/pages/ResearchGroupDetailPage')
@@ -71,58 +83,74 @@ export function AppRouter() {
       <Route path="/403" element={<ForbiddenPage />} />
       <Route path="/404" element={<NotFoundPage />} />
 
-      <Route element={<ProtectedRoute allowedRoles={[ADMIN]} />}>
+      <Route element={<ProtectedRoute allowedRoles={[ROOT]} />}>
+        <Route path="/root" element={<DeferredPage><RootPage /></DeferredPage>} />
+      </Route>
+
+      <Route element={<ProtectedRoute allowedRoles={[ADMIN, LAB_HEAD]} />}>
         <Route path="/admin" element={<AdminLayout />}>
           <Route index element={<Navigate to="/admin/dashboard" replace />} />
           <Route path="dashboard" element={<AdminDashboardPage />} />
           <Route path="website" element={<DeferredPage><AdminWebsitePage /></DeferredPage>} />
           <Route path="users" element={<AdminUsersPage />} />
-          <Route path="labs" element={<AdminLabsPage />} />
+          <Route path="projects" element={<AdminProjectsPage />} />
+          <Route path="labs" element={<Navigate to="/admin/projects" replace />} />
           <Route path="system-config" element={<AdminSettingsPage />} />
           <Route path="settings" element={<Navigate to="/admin/system-config" replace />} />
           <Route path="audit-logs" element={<AdminAuditLogPage />} />
           <Route path="notifications" element={<NotificationsPage />} />
           <Route path="assistant" element={<DeferredPage><AssistantPage /></DeferredPage>} />
-          <Route path="face-profile" element={<FaceProfilePage />} />
+          <Route path="profile" element={<ProfilePage />} />
+          <Route path="face-profile" element={<Navigate to="/admin/profile" replace />} />
           <Route path="knowledge" element={<KnowledgePage />} />
           <Route path="operational-logs" element={<OperationalLogsPage />} />
         </Route>
       </Route>
 
-      <Route element={<ProtectedRoute allowedRoles={[STUDENT, LAB_MANAGER]} />}>
+      <Route element={<ProtectedRoute allowedRoles={[STUDENT, LAB_MANAGER, FACILITY_MANAGER, PROJECT_LEAD, PROJECT_APPROVER]} />}>
         <Route element={<ActiveMembershipRoute allowLabManager />}>
           <Route path="/app" element={<MainLayout />}>
             <Route index element={<AppIndexRedirect />} />
             <Route path="profile" element={<ProfilePage />} />
             <Route path="notifications" element={<NotificationsPage />} />
             <Route path="assistant" element={<DeferredPage><AssistantPage /></DeferredPage>} />
+            <Route path="knowledge" element={<KnowledgePage />} />
             <Route path="face-profile" element={<Navigate to="/app/profile" replace />} />
+            <Route element={<ProtectedRoute allowedRoles={[PROJECT_APPROVER, PROJECT_LEAD]} />}>
+              <Route path="overview" element={<OverviewEntry />} />
+            </Route>
+            <Route element={<ProtectedRoute allowedRoles={[PROJECT_APPROVER, PROJECT_LEAD]} />}>
+              <Route path="my-projects" element={<DeferredPage><MyProjectsPage /></DeferredPage>} />
+              <Route path="my-projects/:projectId" element={<DeferredPage><ResearchProjectDetailPage /></DeferredPage>} />
+              <Route path="my-projects/:projectId/groups/:groupId" element={<DeferredPage><ResearchGroupDetailPage /></DeferredPage>} />
+            </Route>
             <Route path="research" element={<DeferredPage><ResearchPage /></DeferredPage>} />
             <Route path="research/projects/:projectId" element={<DeferredPage><ResearchProjectDetailPage /></DeferredPage>} />
             <Route path="research/projects/:projectId/groups/:groupId" element={<DeferredPage><ResearchGroupDetailPage /></DeferredPage>} />
 
             <Route element={<ProtectedRoute allowedRoles={[STUDENT]} />}>
-              <Route path="dashboard" element={<StudentDashboardPage />} />
+              <Route path="dashboard" element={<StudentDashboardPage />} />
               <Route path="labs" element={<LabListPage />} />
               <Route path="my-bookings" element={<MyBookingsPage />} />
               <Route path="penalties" element={<PenaltyPage />} />
               <Route path="other" element={<OtherPage />} />
             </Route>
 
-            <Route element={<ProtectedRoute allowedRoles={[LAB_MANAGER]} />}>
-              <Route path="applications" element={<ApplicationListPage />} />
-              <Route path="lab-overview" element={<LabOverviewPage />} />
+            <Route element={<ProtectedRoute allowedRoles={[PROJECT_LEAD, PROJECT_APPROVER, LAB_MANAGER]} />}>
+              <Route path="applications" element={<ApplicationsEntry />} />
+            </Route>
+
+            <Route element={<ProtectedRoute allowedRoles={[LAB_MANAGER, FACILITY_MANAGER, PROJECT_APPROVER]} />}>
+              <Route path="lab-overview" element={<LabOverviewEntry />} />
               <Route path="lab-info" element={<Navigate to="/app/lab-overview" replace />} />
               <Route path="lab-slots" element={<LabSlotsPage />} />
               <Route path="lab-slots/:slotId" element={<SlotDetailPage />} />
               <Route path="lab-bookings" element={<Navigate to="/app/lab-slots" replace />} />
               <Route path="lab-bokings" element={<Navigate to="/app/lab-slots" replace />} />
               <Route path="checkin-scan" element={<DeferredPage><CheckInPage /></DeferredPage>} />
-              <Route path="lab-members" element={<LabMembersPage />} />
               <Route path="cleaning" element={<CleaningPage />} />
               <Route path="complaints" element={<ManagerComplaintsPage />} />
               <Route path="operational-logs" element={<OperationalLogsPage />} />
-              <Route path="knowledge" element={<KnowledgePage />} />
             </Route>
           </Route>
         </Route>
@@ -137,7 +165,30 @@ export function AppRouter() {
   );
 }
 
+/** Both manager tiers read applications inside "My projects"; others keep the standalone page. */
+function ApplicationsEntry() {
+  const permissions = getPermissions(getStoredUser());
+  if (permissions.isProjectApprover || permissions.hasProjectRole) return <Navigate to="/app/my-projects?tab=applications" replace />;
+  return <ApplicationListPage />;
+}
+
+/** Each manager tier has its own overview behind the same address. */
+function OverviewEntry() {
+  const permissions = getPermissions(getStoredUser());
+  return permissions.isProjectApprover ? <SeniorManagerDashboardPage /> : <ProjectLeadDashboardPage />;
+}
+
+/** The Senior Manager and a Project Manager who is also a Facility Manager see the facility figures on their own overview. */
+function LabOverviewEntry() {
+  const permissions = getPermissions(getStoredUser());
+  if (permissions.isProjectApprover || permissions.hasProjectRole) return <Navigate to="/app/overview" replace />;
+  return <LabOverviewPage />;
+}
+
 function AppIndexRedirect() {
-  const role = getStoredRole()?.replace(/^ROLE_/, '');
-  return <Navigate to={role === LAB_MANAGER ? '/app/lab-overview' : '/app/dashboard'} replace />;
+  const permissions = getPermissions(getStoredUser());
+  if (permissions.isProjectApprover) return <Navigate to="/app/overview" replace />;
+  if (permissions.hasProjectRole) return <Navigate to="/app/overview" replace />;
+  if (permissions.isFacilityManager) return <Navigate to="/app/lab-overview" replace />;
+  return <Navigate to="/app/dashboard" replace />;
 }

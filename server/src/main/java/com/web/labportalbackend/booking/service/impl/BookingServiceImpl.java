@@ -51,6 +51,7 @@ public class BookingServiceImpl implements BookingService {
     private final SystemConfigService systemConfigService;
     private final NotificationEmitter notificationEmitter;
     private final BookingOutboxService bookingOutboxService;
+    private final com.web.labportalbackend.lab.security.FacilityAccessService facilityAccessService;
 
     @Override
     @Transactional
@@ -83,8 +84,7 @@ public class BookingServiceImpl implements BookingService {
         booking.setParticipantsCount(request.getParticipantsCount() != null ? request.getParticipantsCount() : 1);
 
         Booking saved = bookingRepository.save(booking);
-        User manager = saved.getLab().getManager();
-        if (manager != null) {
+        for (User manager : facilityAccessService.requestRecipients()) {
             notificationEmitter.emit(
                     manager.getId(),
                     NotificationEventType.BOOKING_REQUESTED,
@@ -160,8 +160,7 @@ public class BookingServiceImpl implements BookingService {
 
         booking.setStatus(BookingStatus.CANCELLED_BY_STUDENT);
         Booking saved = bookingRepository.save(booking);
-        User manager = saved.getLab().getManager();
-        if (manager != null) {
+        for (User manager : facilityAccessService.requestRecipients()) {
             notificationEmitter.emit(
                     manager.getId(),
                     NotificationEventType.BOOKING_CANCELLED,
@@ -303,13 +302,8 @@ public class BookingServiceImpl implements BookingService {
     }
 
     private void assertManagerOwnsLab(User currentUser, Laboratory lab) {
-        if (!currentUser.hasRole("LAB_MANAGER")) {
-            throw new AccessDeniedException("Only lab managers can manage bookings");
-        }
-        Laboratory managedLab = laboratoryRepository.findFirstByManagerIdAndDeletedFalse(currentUser.getId())
-                .orElseThrow(() -> new AccessDeniedException("Lab manager is not assigned to any lab"));
-        if (!managedLab.getId().equals(lab.getId())) {
-            throw new AccessDeniedException("Cannot manage bookings from another lab");
+        if (!facilityAccessService.canManageFacility(currentUser)) {
+            throw new AccessDeniedException("Only facility managers can manage bookings");
         }
     }
 

@@ -27,7 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/labs/{labId}/checkin-policy")
 @RequiredArgsConstructor
 @SecurityRequirement(name = "Bearer Authentication")
-@PreAuthorize("hasAnyRole('ADMIN', 'LAB_MANAGER')")
+@PreAuthorize("hasAnyRole('ADMIN', 'LAB_HEAD', 'FACILITY_MANAGER', 'PROJECT_APPROVER')")
 public class LabCheckinPolicyController {
 
     private final LabCheckinPolicyService policyService;

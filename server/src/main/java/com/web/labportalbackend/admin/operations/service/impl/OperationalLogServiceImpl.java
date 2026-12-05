@@ -103,7 +103,8 @@ public class OperationalLogServiceImpl implements OperationalLogService {
     }
 
     private Long resolveFaceLabScope(User actor, Long requestedLabId) {
-        if (actor.hasRole("ADMIN")) {
+        if (actor.hasRole("ADMIN") || actor.hasRole("LAB_HEAD") || actor.hasRole("FACILITY_MANAGER")
+                || actor.hasRole("PROJECT_APPROVER")) {
             return requestedLabId;
         }
         if (!actor.hasRole("LAB_MANAGER")) {

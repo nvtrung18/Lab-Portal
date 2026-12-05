@@ -55,7 +55,7 @@ public class FaceProfileController {
     }
 
     @PostMapping("/check-in")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','FACILITY_MANAGER','PROJECT_APPROVER')")
     @Operation(summary = "Identify and check in a registered student within the selected managed-lab slot")
     public ResponseEntity<Response<FaceCheckinResponse>> checkIn(
             @Valid @RequestBody FaceCheckinRequest request) {
@@ -79,14 +79,14 @@ public class FaceProfileController {
     }
 
     @GetMapping("/check-in/candidates")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','FACILITY_MANAGER','PROJECT_APPROVER')")
     @Operation(summary = "List approved bookings available for manager-operated face check-in")
     public ResponseEntity<Response<List<FaceCheckinCandidateResponse>>> checkInCandidates() {
         return ResponseEntity.ok(Response.ok(faceCheckinService.candidates()));
     }
 
     @PostMapping("/check-in/guidance")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','FACILITY_MANAGER','PROJECT_APPROVER')")
     @Operation(summary = "Evaluate a camera frame at the manager face check-in workstation")
     public ResponseEntity<Response<FaceGuidanceResponse>> checkInGuidance(
             @Valid @RequestBody FaceGuidanceRequest request) {
@@ -94,7 +94,7 @@ public class FaceProfileController {
     }
 
     @PostMapping("/check-in/passive-session")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN','FACILITY_MANAGER','PROJECT_APPROVER')")
     @Operation(summary = "Start a passive camera observation for manager-operated face check-in")
     public ResponseEntity<Response<FaceChallengeResponse>> startCheckInPassiveSession() {
         return ResponseEntity.ok(Response.ok(faceCheckinService.startPassiveSession()));

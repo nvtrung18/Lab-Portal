@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
-import { Activity, ArrowRight, ClipboardList, FlaskConical, UsersRound, type LucideIcon } from 'lucide-react';
+import { Activity, ArrowRight, ClipboardList, FlaskConical, LayoutDashboard, UsersRound, type LucideIcon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
-import { EmptyState, ErrorState } from '../../../shared/components';
+import { EmptyState, ErrorState, PageHeader } from '../../../shared/components';
 import { useI18n, type Locale } from '../../../shared/i18n';
 import { AdminStatCard } from '../components';
 import { useAdminDashboardStats } from '../hooks';
@@ -47,10 +47,10 @@ function hasAnyDashboardData(stats?: AdminDashboardStats | null) {
     stats.users?.active,
     stats.users?.banned,
     stats.users?.unassignedManagers,
-    stats.labs?.total,
-    stats.labs?.active,
-    stats.labs?.inactive,
-    stats.labs?.withoutManager,
+    stats.projects?.total,
+    stats.projects?.approved,
+    stats.projects?.pendingApproval,
+    stats.projects?.rejected,
     stats.operations?.pendingApplications,
     stats.operations?.todaySlots,
     stats.operations?.todayBookings,
@@ -96,36 +96,33 @@ function buildSections(
       ],
     },
     {
-      title: t('adminDashboard.labs'),
+      title: t('adminDashboard.projects'),
       icon: FlaskConical,
-      to: '/admin/labs',
+      to: '/admin/projects',
       items: [
         {
-          title: t('adminDashboard.labTotal'),
-          value: formatCount(stats.labs?.total, locale),
+          title: t('adminDashboard.projectTotal'),
+          value: formatCount(stats.projects?.total, locale),
         },
         {
-          title: t('adminDashboard.activeLabs'),
-          value: formatCount(stats.labs?.active, locale),
+          title: t('adminDashboard.projectApproved'),
+          value: formatCount(stats.projects?.approved, locale),
         },
         {
-          title: t('adminDashboard.inactiveLabs'),
-          value: formatCount(stats.labs?.inactive, locale),
+          title: t('adminDashboard.projectPending'),
+          value: formatCount(stats.projects?.pendingApproval, locale),
         },
         {
-          title: t('adminDashboard.labsWithoutManager'),
-          value: formatCount(stats.labs?.withoutManager, locale),
+          title: t('adminDashboard.projectRejected'),
+          value: formatCount(stats.projects?.rejected, locale),
         },
       ],
     },
     {
       title: t('adminDashboard.operations'),
       icon: Activity,
+      to: '/admin/operational-logs',
       items: [
-        {
-          title: t('adminDashboard.pendingApplications'),
-          value: formatCount(stats.operations?.pendingApplications, locale),
-        },
         {
           title: t('adminDashboard.todaySlots'),
           value: formatCount(stats.operations?.todaySlots, locale),
@@ -147,14 +144,15 @@ function buildSections(
     {
       title: t('adminDashboard.research'),
       icon: ClipboardList,
+      to: '/admin/audit-logs?module=RESEARCH',
       items: [
-        {
-          title: t('adminDashboard.activeProjects'),
-          value: formatCount(stats.research?.activeProjects, locale),
-        },
         {
           title: t('adminDashboard.activeResearchGroups'),
           value: formatCount(stats.research?.activeGroups, locale),
+        },
+        {
+          title: t('adminDashboard.pendingApplications'),
+          value: formatCount(stats.operations?.pendingApplications, locale),
         },
         {
           title: t('adminDashboard.pendingReports'),
@@ -184,15 +182,16 @@ export function AdminDashboardPage() {
   const sections = useMemo(() => (stats ? buildSections(stats, locale, t) : []), [locale, stats, t]);
   const quickActions = [
     { icon: UsersRound, label: t('nav.users'), to: '/admin/users' },
-    { icon: FlaskConical, label: t('nav.labsAdmin'), to: '/admin/labs' },
+    { icon: FlaskConical, label: t('nav.projectsAdmin'), to: '/admin/projects' },
     { icon: Activity, label: t('nav.adminOperations'), to: '/admin/operational-logs' },
+    { icon: ClipboardList, label: t('nav.auditLogs'), to: '/admin/audit-logs' },
   ];
 
   return (
     <section className="mx-auto max-w-7xl space-y-7">
       <DashboardHeader t={t} />
 
-      <nav aria-label={t('dashboard.quickAccess')} className="grid gap-3 sm:grid-cols-3">
+      <nav aria-label={t('dashboard.quickAccess')} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {quickActions.map(({ icon: Icon, label, to }) => (
           <Link className="app-action-card flex min-h-16 items-center gap-3 px-4 py-3 text-sm font-semibold" key={to} to={to}>
             <span className="app-icon-badge flex h-10 w-10 shrink-0 items-center justify-center rounded-xl">
@@ -207,9 +206,13 @@ export function AdminDashboardPage() {
       {isLoading ? (
         <section aria-live="polite" className="space-y-3">
           <p className="text-sm font-medium text-slate-600 dark:text-slate-300">{t('adminDashboard.loading')}</p>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {Array.from({ length: 8 }).map((_, index) => (
-              <AdminStatCard key={index} loading title={t('common.loading')} value={0} />
+          <div className="grid gap-5 xl:grid-cols-2">
+            {Array.from({ length: 4 }).map((_, section) => (
+              <div className="app-surface grid gap-3 rounded-2xl p-4 sm:grid-cols-2 sm:p-5" key={section}>
+                {Array.from({ length: 4 }).map((__, index) => (
+                  <AdminStatCard key={index} loading title={t('common.loading')} value={0} />
+                ))}
+              </div>
             ))}
           </div>
         </section>
@@ -244,12 +247,18 @@ export function AdminDashboardPage() {
                   ) : null}
                 </div>
                 <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                  {section.items.map((item) => (
+                  {section.items.map((item, index) => (
                     <AdminStatCard
                       key={item.title}
                       title={item.title}
                       value={item.value}
                       suffix={item.suffix}
+                      // An odd number of cards would leave a hole, so the last one takes the whole row.
+                      className={
+                        section.items.length % 2 === 1 && index === section.items.length - 1
+                          ? 'sm:col-span-2'
+                          : ''
+                      }
                     />
                   ))}
                 </div>
@@ -264,11 +273,6 @@ export function AdminDashboardPage() {
 
 function DashboardHeader({ t }: { t: (key: string, fallback?: string) => string }) {
   return (
-    <header className="app-feature-banner flex items-end justify-between gap-4">
-      <div>
-        <p className="text-xs font-semibold tracking-normal text-slate-500 dark:text-slate-400">{t('layout.adminRole')}</p>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">{t('adminDashboard.title')}</h1>
-      </div>
-    </header>
+    <PageHeader icon={LayoutDashboard} title={t('adminDashboard.title')} />
   );
 }

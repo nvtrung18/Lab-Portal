@@ -3,12 +3,14 @@ package com.web.labportalbackend.research.entity;
 import com.web.labportalbackend.auth.entity.User;
 import com.web.labportalbackend.common.entity.BaseEntity;
 import com.web.labportalbackend.lab.entity.Laboratory;
+import com.web.labportalbackend.research.enums.ProjectApprovalStatus;
 import com.web.labportalbackend.research.enums.ProjectStatus;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+import java.time.Instant;
 import java.time.LocalDate;
 
 @Entity
@@ -82,4 +84,35 @@ public class ProjectEntity extends BaseEntity {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by")
     private User createdBy;
+
+    /** Approval state, independent of the lifecycle {@link #status}. */
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
+    @Column(name = "approval_status", nullable = false, length = 20)
+    private ProjectApprovalStatus approvalStatus = ProjectApprovalStatus.DRAFT;
+
+    @Column(name = "rejection_reason", columnDefinition = "TEXT")
+    private String rejectionReason;
+
+    @Column(name = "submitted_at")
+    private Instant submittedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reviewed_by")
+    private User reviewedBy;
+
+    @Column(name = "reviewed_at")
+    private Instant reviewedAt;
+
+    /**
+     * Set on the first approval and never cleared. Membership and facility access depend on it, so a later
+     * edit that sends the project back to PENDING does not turn its members into guests.
+     */
+    @Column(name = "approved_at")
+    private Instant approvedAt;
+
+    /** Optional (0..1); must be an active member of this project. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "secretary_id")
+    private User secretary;
 }

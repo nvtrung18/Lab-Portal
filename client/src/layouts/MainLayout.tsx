@@ -5,10 +5,12 @@ import {
   Bell,
   BookOpenCheck,
   Bot,
+  Building2,
   CalendarDays,
   ClipboardList,
   CircleUserRound,
   FlaskConical,
+  FolderKanban,
   Globe,
   LayoutDashboard,
   LogOut,
@@ -18,7 +20,6 @@ import {
   ScanFace,
   Scale,
   Sparkles,
-  UserRoundCheck,
   UsersRound,
   type LucideIcon,
 } from 'lucide-react';
@@ -29,9 +30,9 @@ import { useCurrentUser } from '../modules/user/hooks';
 import { useNotifications, useRealtimeEvents } from '../modules/notification/hooks';
 import { clearAuthTokens, getStoredUser, type StoredUser } from '../shared/api';
 import { Button, LanguageSwitcher, Modal, PortalBrand, ThemeToggle } from '../shared/components';
-import { ADMIN, LAB_MANAGER, STUDENT } from '../shared/constants/roles';
+import { getPermissions } from '../shared/auth/permissions';
 import { useI18n } from '../shared/i18n';
-import { getManagedLabId, hasActiveMembership } from '../shared/utils/membership';
+import { hasActiveMembership } from '../shared/utils/membership';
 
 interface NavItem {
   labelKey: string;
@@ -40,47 +41,46 @@ interface NavItem {
   icon?: LucideIcon;
 }
 
-const studentCoreNavItems: NavItem[] = [
-  { labelKey: 'nav.studentDashboard', path: '/app/dashboard', groupKey: 'nav.start', icon: LayoutDashboard },
-  { labelKey: 'nav.labs', path: '/app/labs', groupKey: 'nav.start', icon: FlaskConical },
-];
+const studentOverviewNavItem: NavItem = {
+  labelKey: 'nav.studentDashboard', path: '/app/dashboard', groupKey: 'nav.start', icon: LayoutDashboard,
+};
 
-const studentActiveMembershipNavItems: NavItem[] = [
-  { labelKey: 'nav.myLab', path: '/app/other', groupKey: 'nav.labActivity', icon: UsersRound },
-  { labelKey: 'nav.myBookings', path: '/app/my-bookings', groupKey: 'nav.labActivity', icon: CalendarDays },
-  { labelKey: 'nav.research', path: '/app/research', groupKey: 'nav.labActivity', icon: Microscope },
-  { labelKey: 'nav.penalties', path: '/app/penalties', groupKey: 'nav.labActivity', icon: Scale },
-];
+/** Only someone with no project yet browses the catalog of projects to apply to. */
+const studentCatalogNavItem: NavItem = {
+  labelKey: 'nav.labs', path: '/app/labs', groupKey: 'nav.start', icon: FlaskConical,
+};
+
+/** A project member sees their groups and the facility they use. */
+function studentActiveMembershipNavItems(): NavItem[] {
+  return [
+    { labelKey: 'nav.myGroups', path: '/app/research', groupKey: 'nav.projectsGroup', icon: UsersRound },
+    { labelKey: 'nav.facility', path: '/app/other', groupKey: 'nav.facilityGroup', icon: Building2 },
+    { labelKey: 'nav.myBookings', path: '/app/my-bookings', groupKey: 'nav.facilityGroup', icon: CalendarDays },
+    { labelKey: 'nav.penalties', path: '/app/penalties', groupKey: 'nav.facilityGroup', icon: Scale },
+  ];
+}
 
 const studentSupportNavItems: NavItem[] = [
   { labelKey: 'nav.aiAssistant', path: '/app/assistant', groupKey: 'nav.supportAccount', icon: Bot },
+  // The assistant always comes with its knowledge base, for every role.
+  { labelKey: 'nav.knowledge', path: '/app/knowledge', groupKey: 'nav.supportAccount', icon: BookOpenCheck },
   { labelKey: 'nav.profile', path: '/app/profile', groupKey: 'nav.supportAccount', icon: CircleUserRound },
 ];
 
-const managerNavItems: NavItem[] = [
+/** Facility manager work: shifts, check-in, cleaning, complaints. */
+const facilityNavItems: NavItem[] = [
   { labelKey: 'nav.labOverview', path: '/app/lab-overview', groupKey: 'nav.managerToday', icon: LayoutDashboard },
   { labelKey: 'nav.checkinStation', path: '/app/checkin-scan', groupKey: 'nav.managerToday', icon: ScanFace },
   { labelKey: 'nav.labSlots', path: '/app/lab-slots', groupKey: 'nav.managerToday', icon: CalendarDays },
-  { labelKey: 'nav.applications', path: '/app/applications', groupKey: 'nav.members', icon: ClipboardList },
-  { labelKey: 'nav.labMembers', path: '/app/lab-members', groupKey: 'nav.members', icon: UserRoundCheck },
   { labelKey: 'nav.cleaning', path: '/app/cleaning', groupKey: 'nav.labOperations', icon: Sparkles },
   { labelKey: 'nav.complaints', path: '/app/complaints', groupKey: 'nav.labOperations', icon: MessageSquareWarning },
-  { labelKey: 'nav.research', path: '/app/research', groupKey: 'nav.labOperations', icon: Microscope },
   { labelKey: 'nav.adminOperations', path: '/app/operational-logs', groupKey: 'nav.supportAccount', icon: Activity },
-  { labelKey: 'nav.knowledge', path: '/app/knowledge', groupKey: 'nav.supportAccount', icon: BookOpenCheck },
-  { labelKey: 'nav.aiAssistant', path: '/app/assistant', groupKey: 'nav.supportAccount', icon: Bot },
-  { labelKey: 'nav.profile', path: '/app/profile', groupKey: 'nav.supportAccount', icon: CircleUserRound },
 ];
 
-const managerLabScopedPaths = [
-  '/app/lab-overview',
-  '/app/applications',
-  '/app/lab-members',
-  '/app/lab-slots',
-  '/app/checkin-scan',
-  '/app/cleaning',
-  '/app/complaints',
-  '/app/research',
+/** Senior Manager and Project Manager work: applications to review and the projects themselves. */
+const projectNavItems: NavItem[] = [
+  { labelKey: 'nav.applications', path: '/app/applications', groupKey: 'nav.members', icon: ClipboardList },
+  { labelKey: 'nav.research', path: '/app/research', groupKey: 'nav.labOperations', icon: Microscope },
 ];
 
 function normalizeRole(role: string) {
@@ -117,30 +117,63 @@ function buildUser(currentUser: ReturnType<typeof useCurrentUser>['data'], store
   };
 }
 
-function getNavItems(user: ReturnType<typeof buildUser>, isManager: boolean) {
-  if (isManager) {
-    return managerNavItems;
+/**
+ * The Senior Manager works in two lines: the projects (approve, own) and the shared facilities. They do not
+ * apply to projects or use the member menu, so their menu is the two lines plus support.
+ */
+const seniorProjectNavItems: NavItem[] = [
+  { labelKey: 'nav.reviewProjects', path: '/app/research', groupKey: 'nav.projectsGroup', icon: Microscope },
+  { labelKey: 'nav.myLab', path: '/app/my-projects', groupKey: 'nav.projectsGroup', icon: FolderKanban },
+];
+
+const seniorOverviewNavItem: NavItem = {
+  labelKey: 'nav.studentDashboard', path: '/app/overview', groupKey: 'nav.start', icon: LayoutDashboard,
+};
+
+function getNavItems(
+  user: ReturnType<typeof buildUser>,
+  permissions: ReturnType<typeof getPermissions>,
+  isMember: boolean,
+) {
+  if (permissions.isProjectApprover) {
+    // Today's facility figures sit on the Senior Manager's own overview, so the facility overview has no entry.
+    const duty = [
+      seniorOverviewNavItem,
+      ...seniorProjectNavItems,
+      ...facilityNavItems.filter((item) => item.path !== '/app/lab-overview'),
+    ];
+    return [...duty, ...studentSupportNavItems.filter((item) => !duty.some((entry) => entry.path === item.path))];
   }
 
-  return [
-    ...studentCoreNavItems,
-    ...(hasActiveMembership(user) ? studentActiveMembershipNavItems : []),
-    ...studentSupportNavItems,
-  ];
-}
+  const isStaff = permissions.hasFacilityDuty || permissions.hasProjectRole;
+  // A Project Manager has their own overview, their projects and the applications to them: no member menu,
+  // no project catalog to browse (managers do not apply).
+  const isLead = permissions.hasProjectRole;
+  // A member that also holds a facility duty keeps the member menu, with the duty items merged in.
+  const memberItems = isLead
+    ? []
+    : isMember || !isStaff
+      ? isMember || hasActiveMembership(user)
+        ? [studentOverviewNavItem, ...studentActiveMembershipNavItems()]
+        : [studentOverviewNavItem, studentCatalogNavItem]
+      : [];
+  const memberPaths = new Set(memberItems.map((item) => item.path));
+  const duty = [
+    // One screen for their projects, members and the applications to them, as for the Senior Manager.
+    ...(permissions.hasProjectRole
+      ? [{ labelKey: 'nav.myLab', path: '/app/my-projects', groupKey: 'nav.projectsGroup', icon: FolderKanban }]
+      : []),
+    // A Facility Manager can propose projects but has no applications to review.
+    ...(!permissions.hasProjectRole && permissions.canCreateProject
+      ? projectNavItems.filter((item) => item.path === '/app/research') : []),
+    // The facility figures sit on the overview of a Project Manager who is also a Facility Manager, as for the Senior Manager.
+    ...(permissions.hasFacilityDuty
+      ? facilityNavItems.filter((item) => !(isLead && item.path === '/app/lab-overview'))
+      : []),
+  ].filter((item) => !memberPaths.has(item.path));
+  const support = studentSupportNavItems.filter((item) => !duty.some((entry) => entry.path === item.path));
 
-function isLabScopedManagerPath(pathname: string) {
-  return managerLabScopedPaths.some((path) => pathname === path || pathname.startsWith(`${path}/`));
-}
-
-function EmptyManagedLabState() {
-  const { t } = useI18n();
-
-  return (
-    <section className="rounded-lg border border-amber-200 bg-white p-6 text-sm text-amber-700 shadow-sm">
-      {t('layout.unassignedLab')}
-    </section>
-  );
+  return [...(isLead ? [seniorOverviewNavItem] : []), ...memberItems, ...duty, ...support];
 }
 
 export function MainLayout() {
@@ -154,22 +187,29 @@ export function MainLayout() {
   const user = useMemo(() => buildUser(currentUser, storedUser), [currentUser, storedUser]);
   useRealtimeEvents(Boolean(user));
   const { data: notificationData } = useNotifications(0, 1);
-  const roles = user?.roles.map(normalizeRole) ?? [];
-  const isAdmin = roles.includes(ADMIN);
-  const isManager = roles.includes(LAB_MANAGER);
-  const isStudent = roles.includes(STUDENT);
-  const managedLabId = getManagedLabId(user);
-  const navItems = getNavItems(user, isManager);
+  const permissions = getPermissions({ roles: user?.roles ?? [], member: currentUser?.member });
+  const isAdmin = permissions.isAdmin;
+  const isManager = permissions.hasFacilityDuty || permissions.hasProjectRole;
+  const navItems = getNavItems(user, permissions, permissions.isMember);
   const activeNavItem = navItems.find(
-    (item) => location.pathname === item.path || location.pathname.startsWith(`${item.path}/`),
+    (item) => {
+      const itemPath = item.path.split('?')[0];
+      return location.pathname === itemPath || location.pathname.startsWith(`${itemPath}/`);
+    },
   );
   const currentPageLabel = location.pathname === '/app/notifications'
     ? t('common.notifications')
     : activeNavItem ? t(activeNavItem.labelKey) : undefined;
   const portalTitle = isManager ? t('layout.managerPortal') : t('layout.studentPortal');
-  const roleLabel = isManager ? t('layout.managerRole') : isStudent ? t('layout.studentRole') : t('layout.noRole');
-  const shouldShowManagedLabEmptyState =
-    isManager && !managedLabId && isLabScopedManagerPath(location.pathname);
+  // Every duty the account holds, not only the first one: a Project Manager who is also a Facility Manager shows both.
+  const dutyLabels = [
+    permissions.isProjectApprover ? t('role.projectApprover') : null,
+    permissions.hasProjectRole && !permissions.isProjectApprover ? t('role.projectLead') : null,
+    permissions.isFacilityManager ? t('role.facilityManager') : null,
+  ].filter((label): label is string => label !== null);
+  const roleLabel = dutyLabels.length > 0
+    ? dutyLabels.join(' · ')
+    : permissions.isMember ? t('layout.studentRole') : t('layout.noRole');
   const unreadCount = notificationData?.unreadCount ?? 0;
 
   useEffect(() => {
@@ -182,6 +222,10 @@ export function MainLayout() {
     queryClient.clear();
     navigate('/vi', { replace: true });
   };
+
+  if (permissions.isRoot) {
+    return <Navigate to="/root" replace />;
+  }
 
   if (isAdmin) {
     return <Navigate to="/admin/dashboard" replace />;
@@ -197,10 +241,9 @@ export function MainLayout() {
       </a>
       <Modal id="main-navigation-drawer" placement="drawer" closeOnBackdrop
         isOpen={isNavOpen} title={portalTitle}
-        subtitle={<>{roleLabel}{isManager && user?.managedLab?.name ? <p className="mt-1 break-words">{user.managedLab.name}</p> : null}</>}
+        subtitle={roleLabel}
         closeLabel={t('common.closeMenu')} onClose={() => setIsNavOpen(false)}>
         <SidebarContent navItems={navItems} portalTitle={portalTitle} roleLabel={roleLabel}
-          managedLabName={isManager ? user?.managedLab?.name : null}
           compact onNavigate={() => setIsNavOpen(false)} />
       </Modal>
 
@@ -209,7 +252,6 @@ export function MainLayout() {
           navItems={navItems}
           portalTitle={portalTitle}
           roleLabel={roleLabel}
-          managedLabName={isManager ? user?.managedLab?.name : null}
           onNavigate={() => undefined}
         />
       </aside>
@@ -277,8 +319,8 @@ export function MainLayout() {
         </header>
 
         <main className="app-content mx-auto min-w-0 max-w-[1440px] px-4 lg:px-8" id="main-content" tabIndex={-1}>
-          <div className={location.pathname.startsWith('/app/research') ? '' : 'page-enter'} key={location.pathname}>
-            {shouldShowManagedLabEmptyState ? <EmptyManagedLabState /> : <Outlet />}
+          <div className={location.pathname.startsWith('/app/research') || location.pathname.startsWith('/app/my-projects') ? '' : 'page-enter'} key={location.pathname}>
+            <Outlet />
           </div>
         </main>
       </div>
@@ -290,7 +332,6 @@ interface SidebarContentProps {
   navItems: NavItem[];
   portalTitle: string;
   roleLabel: string;
-  managedLabName?: string | null;
   compact?: boolean;
   interactive?: boolean;
   onNavigate: () => void;
@@ -300,7 +341,6 @@ function SidebarContent({
   navItems,
   portalTitle,
   roleLabel,
-  managedLabName,
   compact = false,
   interactive = true,
   onNavigate,
@@ -317,12 +357,6 @@ function SidebarContent({
           <div className="app-sidebar-role">
             {roleLabel}
           </div>
-          {managedLabName ? (
-            <div className="app-sidebar-context rounded-md">
-              <p className="text-[11px] font-semibold tracking-normal text-slate-500 dark:text-slate-400">{t('layout.managedLab')}</p>
-              <p className="mt-1 truncate text-xs font-medium text-slate-700 dark:text-slate-200" title={managedLabName}>{managedLabName}</p>
-            </div>
-          ) : null}
         </>
       ) : null}
 

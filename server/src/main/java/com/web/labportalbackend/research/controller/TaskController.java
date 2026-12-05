@@ -39,7 +39,7 @@ public class TaskController {
 
     @PostMapping("/research/tasks/{taskId}/comments")
     @Operation(summary = "Create a task comment")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER','STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<TaskCommentResponse>> createTaskComment(
             @PathVariable Long taskId,
             @Valid @RequestBody CreateTaskCommentRequest request
@@ -50,7 +50,7 @@ public class TaskController {
 
     @PostMapping("/research/tasks")
     @Operation(summary = "Create an official research task")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<TaskResponse>> createResearchTask(
             @Valid @RequestBody CreateResearchTaskRequest request
     ) {
@@ -60,7 +60,7 @@ public class TaskController {
 
     @PatchMapping("/research/tasks/{taskId}")
     @Operation(summary = "Patch research task metadata")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER','STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<TaskResponse>> patchResearchTask(
             @PathVariable Long taskId,
             @Valid @RequestBody PatchResearchTaskRequest request
@@ -72,7 +72,7 @@ public class TaskController {
 
     @PatchMapping("/research/tasks/{taskId}/status")
     @Operation(summary = "Update canonical research task status")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER','STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<TaskResponse>> patchResearchTaskStatus(
             @PathVariable Long taskId,
             @Valid @RequestBody PatchTaskStatusRequest request
@@ -85,7 +85,7 @@ public class TaskController {
 
     @GetMapping("/research/projects/{projectId}/board")
     @Operation(summary = "Get project task board")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER','STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<ProjectTaskBoardResponse>> getProjectBoard(
             @PathVariable Long projectId,
             @RequestParam(required = false) Long groupId,
@@ -105,7 +105,7 @@ public class TaskController {
 
     @GetMapping("/research/projects/{projectId}/backlog")
     @Operation(summary = "Get project task backlog")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER','STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<TaskBacklogPageResponse>> getProjectBacklog(
             @PathVariable Long projectId,
             @RequestParam(defaultValue = "0") int page,
@@ -119,7 +119,7 @@ public class TaskController {
 
     @GetMapping("/milestones/{id}/tasks")
     @Operation(summary = "Get read-only task board by milestone")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER', 'STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<List<TaskResponse>>> getByMilestone(@PathVariable Long id) {
         return ResponseEntity.ok(
                 Response.ok("Tasks retrieved successfully", taskService.getByMilestone(id))
@@ -128,7 +128,7 @@ public class TaskController {
 
     @GetMapping({"/groups/{id}/tasks", "/research-groups/{id}/tasks"})
     @Operation(summary = "Get visible task board by research group")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER', 'STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<List<TaskResponse>>> getByGroup(@PathVariable Long id) {
         return ResponseEntity.ok(
                 Response.ok("Tasks retrieved successfully", taskService.getByGroup(id))
@@ -146,7 +146,7 @@ public class TaskController {
 
     @PostMapping("/milestones/{milestoneId}/tasks")
     @Operation(summary = "Create task in milestone")
-    @PreAuthorize("hasRole('LAB_MANAGER')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<TaskResponse>> createTaskInMilestone(
             @PathVariable Long milestoneId,
             @Valid @RequestBody CreateTaskRequest request
@@ -158,7 +158,7 @@ public class TaskController {
 
     @PutMapping("/tasks/{id}/status")
     @Operation(summary = "Update task status from task board")
-    @PreAuthorize("hasAnyRole('LAB_MANAGER', 'STUDENT')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Response<TaskResponse>> updateStatus(
             @PathVariable Long id,
             @Valid @RequestBody UpdateTaskStatusRequest request

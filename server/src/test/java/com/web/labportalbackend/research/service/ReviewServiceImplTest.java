@@ -3,8 +3,9 @@ package com.web.labportalbackend.research.service;
 import com.web.labportalbackend.auth.entity.Role;
 import com.web.labportalbackend.auth.entity.User;
 import com.web.labportalbackend.auth.repository.UserRepository;
-import com.web.labportalbackend.lab.entity.Laboratory;
-import com.web.labportalbackend.lab.repository.LaboratoryRepository;
+import com.web.labportalbackend.auth.security.SystemAccessService;
+import com.web.labportalbackend.research.repository.ProjectMemberRepository;
+import com.web.labportalbackend.research.security.ProjectAccessService;
 import com.web.labportalbackend.research.dto.request.CreateCommentRequest;
 import com.web.labportalbackend.research.dto.response.CommentResponse;
 import com.web.labportalbackend.research.entity.CommentEntity;
@@ -17,10 +18,10 @@ import com.web.labportalbackend.research.repository.GroupMemberRepository;
 import com.web.labportalbackend.research.repository.MilestoneRepository;
 import com.web.labportalbackend.research.repository.ReportRepository;
 import com.web.labportalbackend.research.service.impl.ReviewServiceImpl;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.AccessDeniedException;
@@ -51,13 +52,23 @@ class ReviewServiceImplTest {
     private GroupMemberRepository groupMemberRepository;
 
     @Mock
-    private LaboratoryRepository laboratoryRepository;
-
-    @Mock
     private UserRepository userRepository;
 
-    @InjectMocks
     private ReviewServiceImpl reviewService;
+
+    @BeforeEach
+    void setUp() {
+        reviewService = new ReviewServiceImpl(
+                commentRepository,
+                reportRepository,
+                milestoneRepository,
+                groupMemberRepository,
+                new ProjectAccessService(
+                        org.mockito.Mockito.mock(ProjectMemberRepository.class),
+                        groupMemberRepository,
+                        new SystemAccessService()),
+                userRepository);
+    }
 
     @Test
     void addComment_createsCommentWhenAuthorIsGroupLeader() {
@@ -66,6 +77,8 @@ class ReviewServiceImplTest {
 
         when(reportRepository.findById(10L)).thenReturn(java.util.Optional.of(report));
         when(userRepository.findById(7L)).thenReturn(java.util.Optional.of(student(7L, "STUDENT")));
+        when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(5L))
+                .thenReturn(java.util.Optional.of(milestoneWithProject(null)));
         when(groupMemberRepository.findActiveRoleByGroupIdAndUserId(30L, 7L))
                 .thenReturn(java.util.Optional.of(GroupRole.LEADER));
         when(groupMemberRepository.findActiveRoleByReportIdAndUserId(10L, 7L))
@@ -104,6 +117,8 @@ class ReviewServiceImplTest {
 
         when(reportRepository.findById(10L)).thenReturn(java.util.Optional.of(report));
         when(userRepository.findById(7L)).thenReturn(java.util.Optional.of(student(7L, "STUDENT")));
+        when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(5L))
+                .thenReturn(java.util.Optional.of(milestoneWithProject(null)));
         when(groupMemberRepository.findActiveRoleByGroupIdAndUserId(30L, 7L))
                 .thenReturn(java.util.Optional.of(GroupRole.MEMBER));
         when(commentRepository.save(any(CommentEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -119,6 +134,8 @@ class ReviewServiceImplTest {
 
         when(reportRepository.findById(10L)).thenReturn(java.util.Optional.of(report(10L, 20L)));
         when(userRepository.findById(7L)).thenReturn(java.util.Optional.of(student(7L, "STUDENT")));
+        when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(5L))
+                .thenReturn(java.util.Optional.of(milestoneWithProject(null)));
         when(groupMemberRepository.findActiveRoleByGroupIdAndUserId(30L, 7L))
                 .thenReturn(java.util.Optional.empty());
 
@@ -136,6 +153,8 @@ class ReviewServiceImplTest {
         when(commentRepository.findByReportIdOrderByCreatedAtAsc(10L)).thenReturn(List.of(older, newer));
         when(userRepository.findById(7L)).thenReturn(java.util.Optional.of(student(7L, "STUDENT")));
         when(userRepository.findById(8L)).thenReturn(java.util.Optional.of(student(8L, "STUDENT")));
+        when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(5L))
+                .thenReturn(java.util.Optional.of(milestoneWithProject(null)));
         when(groupMemberRepository.findActiveRoleByGroupIdAndUserId(30L, 7L))
                 .thenReturn(java.util.Optional.of(GroupRole.LEADER));
         when(groupMemberRepository.findActiveRoleByReportIdAndUserId(10L, 7L))
@@ -158,16 +177,15 @@ class ReviewServiceImplTest {
         CreateCommentRequest request = request("Đề nghị bổ sung số liệu.");
         ReportEntity report = report(10L, null);
         when(reportRepository.findById(10L)).thenReturn(java.util.Optional.of(report));
-        when(userRepository.findById(2L)).thenReturn(java.util.Optional.of(student(2L, "LAB_MANAGER")));
+        User lead = student(2L, "LECTURER");
+        when(userRepository.findById(2L)).thenReturn(java.util.Optional.of(lead));
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(5L))
-                .thenReturn(java.util.Optional.of(milestoneWithLab(99L)));
-        when(laboratoryRepository.findFirstByManagerIdAndDeletedFalse(2L))
-                .thenReturn(java.util.Optional.of(lab(99L)));
+                .thenReturn(java.util.Optional.of(milestoneWithProject(lead)));
         when(commentRepository.save(any(CommentEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         CommentResponse response = reviewService.addComment(10L, 2L, request);
 
-        assertEquals("LAB_MANAGER", response.getAuthorRole());
+        assertEquals("PROJECT_MANAGER", response.getAuthorRole());
         assertEquals(null, response.getGroupRole());
         verify(commentRepository).save(any(CommentEntity.class));
     }
@@ -179,7 +197,7 @@ class ReviewServiceImplTest {
         when(reportRepository.findById(10L)).thenReturn(java.util.Optional.of(report));
         when(userRepository.findById(7L)).thenReturn(java.util.Optional.of(student(7L, "STUDENT")));
         when(milestoneRepository.findByIdAndDeletedFalseAndActiveTrue(5L))
-                .thenReturn(java.util.Optional.of(milestoneWithLab(99L)));
+                .thenReturn(java.util.Optional.of(milestoneWithProject(null)));
         when(groupMemberRepository.findActiveRoleByProjectIdAndUserId(40L, 7L))
                 .thenReturn(java.util.Optional.empty());
 
@@ -234,19 +252,13 @@ class ReviewServiceImplTest {
         return user;
     }
 
-    private MilestoneEntity milestoneWithLab(Long labId) {
+    private MilestoneEntity milestoneWithProject(User lead) {
         MilestoneEntity milestone = new MilestoneEntity();
         milestone.setId(5L);
         ProjectEntity project = new ProjectEntity();
         project.setId(40L);
-        project.setLab(lab(labId));
+        project.setManager(lead);
         milestone.setProject(project);
         return milestone;
-    }
-
-    private Laboratory lab(Long id) {
-        Laboratory lab = new Laboratory();
-        lab.setId(id);
-        return lab;
     }
 }

@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 
-import { Button, EmptyState, ErrorState, LoadingState } from '../../../shared/components';
+import { SlidersHorizontal } from 'lucide-react';
+
+import { Button, EmptyState, ErrorState, LoadingState, PageHeader as PortalPageHeader, toast } from '../../../shared/components';
+import { useSaveShortcut } from '../../../shared/hooks';
 import { useI18n } from '../../../shared/i18n';
+import { CustomPolicyList, MAX_CUSTOM_POLICIES } from '../components';
 import { useSystemConfig, useUpdateSystemConfig } from '../hooks';
-import type { SystemConfig } from '../api';
+import type { CustomPolicy, CustomPolicySection, SystemConfig } from '../api';
 
 const defaultConfig: SystemConfig = {
   account: {
@@ -41,7 +45,27 @@ const defaultConfig: SystemConfig = {
   notification: { enabled: true, maxPageSize: 100 },
   retention: { notificationDays: 90, aiUsageLogDays: 180, faceCheckinLogDays: 180, auditLogDays: 365 },
   operational: { maxPageSize: 100, includeFailureReasonCodes: true },
+  customPolicies: [],
 };
+
+/** Server cũ chưa có trường này: luôn coi là danh sách rỗng để so sánh "có thay đổi" không bị lệch. */
+function withCustomPolicies(config: SystemConfig): SystemConfig {
+  return { ...config, customPolicies: config.customPolicies ?? [] };
+}
+
+/** Thứ tự hiển thị các nhóm; dùng cả cho thanh đi nhanh và id của từng nhóm. */
+const CONFIG_SECTIONS = [
+  'adminConfig.accountPolicy',
+  'adminConfig.labPolicy',
+  'adminConfig.bookingPolicy',
+  'adminConfig.uploadPolicy',
+  'adminConfig.researchPolicy',
+  'adminConfig.aiPolicy',
+  'adminConfig.facePolicy',
+  'adminConfig.qrPolicy',
+  'adminConfig.retentionPolicy',
+  'adminConfig.operationalPolicy',
+] as const;
 
 function localizeConfigLabel(t: ReturnType<typeof useI18n>['t'], value: string) {
   return t(value);
@@ -104,6 +128,9 @@ function validateConfig(config: SystemConfig, t: ReturnType<typeof useI18n>['t']
   if (Object.values(config.retention).some((days) => days < 1 || days > 3650)) {
     errors.push(t('adminConfig.validation.retention'));
   }
+  if ((config.customPolicies?.length ?? 0) > MAX_CUSTOM_POLICIES) {
+    errors.push(t('adminConfig.custom.errorMax'));
+  }
 
   return errors;
 }
@@ -116,13 +143,17 @@ export function SystemConfigPage() {
   const [reportTypes, setReportTypes] = useState(formatTypes(defaultConfig.upload.reportAllowedTypes));
   const [productTypes, setProductTypes] = useState(formatTypes(defaultConfig.upload.productAllowedTypes));
   const [errors, setErrors] = useState<string[]>([]);
+  // Bản đã lưu gần nhất (từ server), dùng để biết có thay đổi chưa lưu và để hủy thay đổi.
+  const [baseline, setBaseline] = useState<SystemConfig>(defaultConfig);
 
   useEffect(() => {
     if (!data) {
       return;
     }
 
-    setForm(data);
+    const loaded = withCustomPolicies(data);
+    setBaseline(loaded);
+    setForm(loaded);
     setReportTypes(formatTypes(data.upload.reportAllowedTypes));
     setProductTypes(formatTypes(data.upload.productAllowedTypes));
     setErrors([]);
@@ -138,6 +169,23 @@ export function SystemConfigPage() {
       },
     }),
     [form, productTypes, reportTypes],
+  );
+
+  const dirty = useMemo(
+    () => JSON.stringify(normalizedForm) !== JSON.stringify(baseline),
+    [normalizedForm, baseline],
+  );
+
+  const discardChanges = () => {
+    setForm(baseline);
+    setReportTypes(formatTypes(baseline.upload.reportAllowedTypes));
+    setProductTypes(formatTypes(baseline.upload.productAllowedTypes));
+    setErrors([]);
+  };
+
+  const setCustomPolicies = (next: CustomPolicy[]) => setForm((current) => ({ ...current, customPolicies: next }));
+  const custom = (section: CustomPolicySection) => (
+    <CustomPolicyList section={section} policies={form.customPolicies ?? []} onChange={setCustomPolicies} />
   );
 
   const updateNumber = (
@@ -177,13 +225,20 @@ export function SystemConfigPage() {
     }
 
     updateMutation.mutate(normalizedForm, {
-      onSuccess: (saved) => {
+      onSuccess: (response) => {
+        const saved = withCustomPolicies(response);
+        setBaseline(saved);
         setForm(saved);
         setReportTypes(formatTypes(saved.upload.reportAllowedTypes));
         setProductTypes(formatTypes(saved.upload.productAllowedTypes));
       },
     });
   };
+
+  useSaveShortcut(() => {
+    if (dirty && !updateMutation.isPending) handleSubmit();
+    else if (!dirty) toast.info(t('adminConfig.noChanges'));
+  }, Boolean(data));
 
   if (isLoading) {
     return (
@@ -220,17 +275,46 @@ export function SystemConfigPage() {
 
   return (
     <div className="min-w-0 space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <PageHeader />
-        <Button
-          className="w-full sm:w-auto"
-          loading={updateMutation.isPending}
-          loadingText={t('adminConfig.saving')}
-          onClick={handleSubmit}
-        >
-          {t('adminConfig.save')}
-        </Button>
+      <PageHeader />
+
+      <div
+        role="toolbar"
+        aria-label={t('adminConfig.title')}
+        className="sticky top-20 z-10 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-xl border border-slate-200 bg-white/95 px-5 py-3 shadow-sm backdrop-blur dark:border-slate-800 dark:bg-slate-900/95"
+      >
+        <p role="status" className={`inline-flex items-center gap-2 text-sm font-semibold ${dirty ? 'text-amber-700 dark:text-amber-400' : 'text-slate-700 dark:text-slate-200'}`}>
+          <span aria-hidden className={`h-2 w-2 rounded-full ${dirty ? 'bg-amber-500' : 'bg-emerald-500'}`} />
+          {dirty ? t('adminConfig.dirty') : t('adminConfig.clean')}
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" disabled={!dirty || updateMutation.isPending} onClick={discardChanges}>
+            {t('adminConfig.discard')}
+          </Button>
+          <Button
+            size="sm"
+            title="Ctrl+S"
+            disabled={!dirty}
+            loading={updateMutation.isPending}
+            loadingText={t('adminConfig.saving')}
+            onClick={handleSubmit}
+          >
+            {t('adminConfig.save')}
+          </Button>
+        </div>
       </div>
+
+      <nav aria-label={t('adminConfig.sections')} className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+        {CONFIG_SECTIONS.map((section) => (
+          <button
+            key={section}
+            type="button"
+            className="shrink-0 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:border-teal-500 hover:text-teal-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+            onClick={() => document.getElementById(section)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          >
+            {t(section)}
+          </button>
+        ))}
+      </nav>
 
       {errors.length > 0 ? (
         <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-200">
@@ -244,7 +328,7 @@ export function SystemConfigPage() {
       ) : null}
 
       <div className="space-y-6">
-        <ConfigSection title="adminConfig.accountPolicy">
+        <ConfigSection title="adminConfig.accountPolicy" extra={custom('account')}>
           <ToggleField
             checked={form.account.requireEmailVerification}
             label="adminConfig.requireEmailVerification"
@@ -264,7 +348,7 @@ export function SystemConfigPage() {
           />
         </ConfigSection>
 
-        <ConfigSection title="adminConfig.labPolicy">
+        <ConfigSection title="adminConfig.labPolicy" extra={custom('lab')}>
           <ToggleField
             checked={form.lab.oneManagerOneLab}
             label="adminConfig.oneManagerOneLab"
@@ -287,7 +371,7 @@ export function SystemConfigPage() {
           />
         </ConfigSection>
 
-        <ConfigSection title="adminConfig.bookingPolicy">
+        <ConfigSection title="adminConfig.bookingPolicy" extra={custom('booking')}>
           <NumberField
             label="adminConfig.checkinWindow"
             min={1}
@@ -312,7 +396,7 @@ export function SystemConfigPage() {
           />
         </ConfigSection>
 
-        <ConfigSection title="adminConfig.uploadPolicy">
+        <ConfigSection title="adminConfig.uploadPolicy" extra={custom('upload')}>
           <NumberField
             label="adminConfig.reportMaxSize"
             min={1}
@@ -337,7 +421,7 @@ export function SystemConfigPage() {
           />
         </ConfigSection>
 
-        <ConfigSection title="adminConfig.researchPolicy">
+        <ConfigSection title="adminConfig.researchPolicy" extra={custom('research')}>
           <NumberField
             label="adminConfig.evaluationMaxScore"
             min={1}
@@ -361,33 +445,33 @@ export function SystemConfigPage() {
           />
         </ConfigSection>
 
-        <ConfigSection title="adminConfig.aiPolicy">
+        <ConfigSection title="adminConfig.aiPolicy" extra={custom('ai')}>
           <ToggleField checked={form.ai.enabled} label="adminConfig.aiEnabled" onChange={(value) => updateBoolean('ai', 'enabled', value)} />
           <NumberField label="adminConfig.aiRequests" min={1} value={form.ai.maxRequestsPerDay} onChange={(value) => updateNumber('ai', 'maxRequestsPerDay', value)} />
           <NumberField label="adminConfig.aiContext" min={1} value={form.ai.maxContextTokens} onChange={(value) => updateNumber('ai', 'maxContextTokens', value)} />
         </ConfigSection>
 
-        <ConfigSection title="adminConfig.facePolicy">
+        <ConfigSection title="adminConfig.facePolicy" extra={custom('face')}>
           <ToggleField checked={form.face.enabled} label="adminConfig.faceEnabled" onChange={(value) => updateBoolean('face', 'enabled', value)} />
           <NumberField label="adminConfig.faceConfidence" min={0} max={1} step={0.01} value={form.face.confidenceThreshold} onChange={(value) => updateNumber('face', 'confidenceThreshold', value)} />
           <NumberField label="adminConfig.faceLiveness" min={0} max={1} step={0.01} value={form.face.livenessThreshold} onChange={(value) => updateNumber('face', 'livenessThreshold', value)} />
         </ConfigSection>
 
-        <ConfigSection title="adminConfig.qrPolicy">
+        <ConfigSection title="adminConfig.qrPolicy" extra={custom('qrFallback')}>
           <ToggleField checked={form.qrFallback.enabled} label="adminConfig.qrEnabled" onChange={(value) => updateBoolean('qrFallback', 'enabled', value)} />
           <NumberField label="adminConfig.qrTtl" min={1} max={86400} value={form.qrFallback.tokenTtlSeconds} onChange={(value) => updateNumber('qrFallback', 'tokenTtlSeconds', value)} />
           <ToggleField checked={form.notification.enabled} label="adminConfig.notificationsEnabled" onChange={(value) => updateBoolean('notification', 'enabled', value)} />
           <NumberField label="adminConfig.notificationPageSize" min={1} max={100} value={form.notification.maxPageSize} onChange={(value) => updateNumber('notification', 'maxPageSize', value)} />
         </ConfigSection>
 
-        <ConfigSection title="adminConfig.retentionPolicy">
+        <ConfigSection title="adminConfig.retentionPolicy" extra={custom('retention')}>
           <NumberField label="adminConfig.retentionNotifications" min={1} max={3650} value={form.retention.notificationDays} onChange={(value) => updateNumber('retention', 'notificationDays', value)} />
           <NumberField label="adminConfig.retentionAiLogs" min={1} max={3650} value={form.retention.aiUsageLogDays} onChange={(value) => updateNumber('retention', 'aiUsageLogDays', value)} />
           <NumberField label="adminConfig.retentionFaceLogs" min={1} max={3650} value={form.retention.faceCheckinLogDays} onChange={(value) => updateNumber('retention', 'faceCheckinLogDays', value)} />
           <NumberField label="adminConfig.retentionAuditLogs" min={1} max={3650} value={form.retention.auditLogDays} onChange={(value) => updateNumber('retention', 'auditLogDays', value)} />
         </ConfigSection>
 
-        <ConfigSection title="adminConfig.operationalPolicy">
+        <ConfigSection title="adminConfig.operationalPolicy" extra={custom('operational')}>
           <NumberField label="adminConfig.operationalPageSize" min={1} max={100} value={form.operational.maxPageSize} onChange={(value) => updateNumber('operational', 'maxPageSize', value)} />
           <ToggleField checked={form.operational.includeFailureReasonCodes} label="adminConfig.failureReasonCodes" onChange={(value) => updateBoolean('operational', 'includeFailureReasonCodes', value)} />
         </ConfigSection>
@@ -397,29 +481,19 @@ export function SystemConfigPage() {
 }
 
 function PageHeader() {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
 
-  return (
-    <header className="flex flex-col gap-1">
-      <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-        {t('adminConfig.title')}
-      </h1>
-      <p className="text-sm text-slate-500 dark:text-slate-400">
-        {locale === 'vi'
-          ? 'Cấu hình các tham số vận hành, chính sách tài khoản, đặt chỗ và dịch vụ AI toàn hệ thống'
-          : 'Configure system-wide operational policies, booking rules, account restrictions, and AI parameters'}
-      </p>
-    </header>
-  );
+  return <PortalPageHeader icon={SlidersHorizontal} title={t('adminConfig.title')} />;
 }
 
-function ConfigSection({ children, title }: { children: ReactNode; title: string }) {
+function ConfigSection({ children, extra, title }: { children: ReactNode; extra?: ReactNode; title: string }) {
   const { t } = useI18n();
 
   return (
-    <section className="min-w-0 rounded-xl border border-slate-200/90 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900/60">
+    <section id={title} className="min-w-0 scroll-mt-44 rounded-xl border border-slate-200/90 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900/60">
       <h2 className="text-base font-semibold text-slate-900 dark:text-white">{localizeConfigLabel(t, title)}</h2>
-      <div className="mt-4 grid min-w-0 gap-4 xl:grid-cols-2">{children}</div>
+      <div className="mt-4 grid min-w-0 items-end gap-4 lg:grid-cols-2">{children}</div>
+      {extra}
     </section>
   );
 }
@@ -438,12 +512,17 @@ function ToggleField({
   return (
     <label className="flex min-h-11 min-w-0 items-center justify-between gap-4 rounded-lg border border-slate-200 bg-slate-50/50 px-3.5 py-2 transition-colors hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-950/40 dark:hover:bg-slate-950/70 cursor-pointer">
       <span className="text-sm font-medium text-slate-700 dark:text-slate-200">{localizeConfigLabel(t, label)}</span>
-      <input
-        checked={checked}
-        className="h-4.5 w-4.5 accent-teal-600 rounded cursor-pointer"
-        type="checkbox"
-        onChange={(event) => onChange(event.target.checked)}
-      />
+      <span className="relative inline-flex h-6 w-11 shrink-0 items-center">
+        <input
+          checked={checked}
+          className="peer sr-only"
+          role="switch"
+          type="checkbox"
+          onChange={(event) => onChange(event.target.checked)}
+        />
+        <span aria-hidden className="h-6 w-11 rounded-full bg-slate-300 transition-colors peer-checked:bg-teal-600 peer-focus-visible:ring-2 peer-focus-visible:ring-teal-500 peer-focus-visible:ring-offset-2 dark:bg-slate-600" />
+        <span aria-hidden className="absolute left-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform peer-checked:translate-x-5" />
+      </span>
     </label>
   );
 }

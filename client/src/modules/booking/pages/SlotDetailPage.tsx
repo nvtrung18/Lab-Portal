@@ -1,7 +1,9 @@
+import { ArrowLeft, CalendarClock, CheckCircle2, Hourglass, UsersRound } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 
-import { ConfirmDialog, LoadingState } from '../../../shared/components';
+import { Avatar, MetricCard } from '../../research/components/DetailKit';
+import { Badge, Button, ConfirmDialog, EmptyState, ErrorState, LoadingState, type BadgeVariant } from '../../../shared/components';
 import { translate, useI18n, type Locale } from '../../../shared/i18n';
 import { getManagedLabId } from '../../../shared/utils/membership';
 import { useCreatePenalty, useSlotPenalties } from '../../penalty/hooks';
@@ -10,7 +12,7 @@ import { useCurrentUser } from '../../user/hooks';
 import { CancelSlotModal, PenaltyCreateModal } from '../components';
 import type { BookingResponse } from '../api';
 import { useCompleteSlot, useReviewBooking, useSlot, useSlotRegistrations } from '../hooks';
-import { getBookingStatusLabel, isUsableSlot } from '../utils';
+import { getBookingStatusLabel, isSameSlotDay, isUsableSlot } from '../utils';
 
 function formatDateTime(value: string | undefined, locale: Locale) {
   if (!value) {
@@ -28,6 +30,28 @@ function formatDateTime(value: string | undefined, locale: Locale) {
     minute: '2-digit',
   }).format(date);
 }
+
+/** "13:00 – 15:00 · 06/12/2026" for a one-day session, full date and time on both ends otherwise. */
+function formatSlotWindow(start: string, end: string, locale: Locale) {
+  if (isSameSlotDay(start, end)) {
+    const time = (value: string) => new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value));
+    const day = new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(start));
+    return `${time(start)} – ${time(end)} · ${day}`;
+  }
+  return `${formatDateTime(start, locale)} – ${formatDateTime(end, locale)}`;
+}
+
+const BOOKING_VARIANT: Record<string, BadgeVariant> = {
+  PENDING_APPROVAL: 'warning',
+  APPROVED: 'info',
+  CHECKED_IN: 'success',
+  COMPLETED: 'success',
+  NO_SHOW: 'danger',
+  REJECTED: 'danger',
+  CANCELLED_BY_STUDENT: 'neutral',
+  CANCELLED_BY_MANAGER: 'neutral',
+  CANCELLED: 'neutral',
+};
 
 function canCreatePenalty(booking: BookingResponse) {
   return ['APPROVED', 'CHECKED_IN', 'CANCELLED_BY_STUDENT', 'NO_SHOW', 'COMPLETED'].includes(booking.status);
@@ -109,167 +133,112 @@ export function SlotDetailPage() {
 
   return (
     <section className="space-y-6">
-      <div className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-        <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-slate-600 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500" to="/app/lab-slots">
-          {t('common.backToList')}
-        </Link>
-        <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
-          <h1 className="text-xl font-semibold text-slate-950 dark:text-white">{t('slotDetail.title')}</h1>
+      <header className="app-surface-elevated overflow-hidden rounded-2xl">
+        <div aria-hidden="true" className="h-1.5 bg-gradient-to-r from-teal-500 via-emerald-400 to-sky-400" />
+        <div className="p-5 sm:p-6">
+          <Link className="inline-flex min-h-11 items-center gap-1.5 rounded-lg text-sm font-semibold text-slate-600 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 dark:text-slate-300 dark:hover:text-white" to="/app/lab-slots">
+            <ArrowLeft aria-hidden="true" className="h-4 w-4" />{t('nav.labSlots')}
+          </Link>
+          <div className="mt-1 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-slate-500 dark:text-slate-400">{t('slotDetail.title')}</p>
+              {isLoadingSlot ? (
+                <div aria-busy="true" className="mt-2 h-8 w-72 max-w-full animate-pulse rounded bg-slate-100 dark:bg-slate-800" />
+              ) : slot ? (
+                <h1 className="mt-1 break-words text-2xl font-semibold tracking-tight text-slate-950 dark:text-white">
+                  {formatSlotWindow(slot.startTime, slot.endTime, locale)}
+                </h1>
+              ) : (
+                <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{t('slotDetail.notFound')}</p>
+              )}
+            </div>
+            {canCancelSlot && slot ? (
+              <Button className="w-full sm:w-auto" onClick={() => setCancelSlotId(slot.id)} type="button" variant="dangerOutline">
+                {t('slot.cancel')}
+              </Button>
+            ) : canCompleteSlot && slot ? (
+              <Button className="w-full sm:w-auto" disabled={completeSlot.isPending} onClick={() => setPendingConfirmation({ type: 'COMPLETE' })} type="button" variant="danger">
+                {completeSlot.isPending ? t('slotDetail.completing') : t('slotDetail.complete')}
+              </Button>
+            ) : null}
           </div>
-          {canCancelSlot && slot ? (
-            <button
-              type="button"
-              className="min-h-11 w-full rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 sm:w-auto"
-              onClick={() => setCancelSlotId(slot.id)}
-            >
-              {t('slot.cancel')}
-            </button>
-          ) : canCompleteSlot && slot ? (
-            <button
-              type="button"
-              className="min-h-11 w-full rounded-md bg-red-700 px-3 py-2 text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 disabled:opacity-60 sm:w-auto"
-              disabled={completeSlot.isPending}
-              onClick={() => setPendingConfirmation({ type: 'COMPLETE' })}
-            >
-              {completeSlot.isPending ? t('slotDetail.completing') : t('slotDetail.complete')}
-            </button>
-          ) : null}
         </div>
-      </div>
+      </header>
 
-      <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-        {isLoadingSlot ? (
-          <LoadingState />
-        ) : slot ? (
-          <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div>
-              <dt className="text-sm text-slate-500">{t('slot.time')}</dt>
-              <dd className="mt-1 text-sm font-semibold text-slate-950 dark:text-slate-100">
-                {formatDateTime(slot.startTime, locale)} - {formatDateTime(slot.endTime, locale)}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-sm text-slate-500">{t('slot.capacity')}</dt>
-              <dd className="mt-1 text-sm font-semibold text-slate-950 dark:text-slate-100">{slot.capacity}</dd>
-            </div>
-            <div>
-              <dt className="text-sm text-slate-500">{t('slotDetail.pending')}</dt>
-              <dd className="mt-1 text-sm font-semibold text-slate-950 dark:text-slate-100">{counts.pending}</dd>
-            </div>
-            <div>
-              <dt className="text-sm text-slate-500">{t('slot.approved')}</dt>
-              <dd className="mt-1 text-sm font-semibold text-slate-950 dark:text-slate-100">{counts.approved}</dd>
-            </div>
-          </dl>
-        ) : (
-          <p className="text-sm text-slate-600">{t('slotDetail.notFound')}</p>
-        )}
-      </div>
-
-      <div className="rounded-lg border border-slate-200 bg-white shadow-sm">
-        <div className="border-b border-slate-200 px-5 py-4">
-          <h3 className="text-lg font-semibold text-slate-950 dark:text-white">{t('slotDetail.registrations')}</h3>
+      {slot ? (
+        <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+          <MetricCard icon={UsersRound} label={t('slot.capacity')} tone="teal" value={slot.capacity} />
+          <MetricCard attention={counts.pending > 0} icon={Hourglass} label={t('slotDetail.pending')} tone="amber" value={counts.pending} />
+          <MetricCard icon={CheckCircle2} label={t('slot.approved')} progress={slot.capacity > 0 ? (counts.approved / slot.capacity) * 100 : undefined} tone="emerald" value={counts.approved} />
+          <MetricCard icon={CalendarClock} label={t('slot.checkedIn')} tone="indigo" value={slot.checkedInCount ?? 0} />
         </div>
-        {isLoading ? (
-          <div className="p-5 text-sm text-slate-600">{t('slotDetail.loadingRegistrations')}</div>
-        ) : isError ? (
-          <div className="p-5 text-sm text-red-700">
-            {t('slotDetail.loadRegistrationsFailed')}
-            <button className="ml-3 min-h-11 font-semibold underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500" type="button" onClick={() => refetch()}>
-              {t('common.retry')}
-            </button>
-          </div>
-        ) : registrations.length ? (
-          <div aria-label={t('slotDetail.registrations')} role="region" tabIndex={0} className="min-w-0 max-w-full overscroll-x-contain overflow-x-auto">
-            <table className="w-full min-w-[720px] divide-y divide-slate-200 text-sm">
-              <thead className="bg-slate-50 text-left text-slate-500">
-                <tr>
-                  <th className="px-5 py-3 font-semibold">{t('slotDetail.student')}</th>
-                  <th className="px-5 py-3 font-semibold">{t('common.email')}</th>
-                  <th className="px-5 py-3 font-semibold">{t('slotDetail.registrationTime')}</th>
-                  <th className="px-5 py-3 font-semibold">{t('slot.statusLabel')}</th>
-                  <th className="px-5 py-3 font-semibold">{t('slotDetail.recordedPenalties')}</th>
-                  <th className="px-5 py-3 font-semibold">{t('common.actions')}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {registrations.map((booking) => {
-                  const penalties = penaltiesByBookingId.get(booking.id) ?? [];
+      ) : null}
 
-                  return (
-                    <tr key={booking.id}>
-                      <td className="px-5 py-3 font-medium text-slate-950">
-                        {booking.studentName || t('common.notUpdated')}
-                      </td>
-                      <td className="break-all px-5 py-3 text-slate-600">{booking.studentEmail || t('common.notUpdated')}</td>
-                      <td className="px-5 py-3 text-slate-600">{formatDateTime(booking.createdAt, locale)}</td>
-                      <td className="px-5 py-3 text-slate-700">{getBookingStatusLabel(booking.status, locale)}</td>
-                      <td className="px-5 py-3">
-                        {penalties.length ? (
-                          <div className="flex flex-wrap gap-1.5">
-                            {penalties.map((penalty) => (
-                              <span
-                                key={penalty.id}
-                                className="rounded-full bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-700 ring-1 ring-amber-200"
-                                title={penalty.reason}
-                              >
-                                {formatPenaltyType(penalty.type, locale)}
-                              </span>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-slate-500">{t('common.none')}</span>
-                        )}
-                      </td>
-                      <td className="px-5 py-3">
-                        <div className="flex flex-wrap gap-2">
-                          {booking.status === 'PENDING_APPROVAL' && canMutateSlot ? (
-                            <>
-                              <button
-                                type="button"
-                                className="min-h-11 rounded-md bg-emerald-600 px-3 py-2 text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-                                disabled={reviewBooking.isPending}
-                                onClick={() => handleReview(booking.id, 'APPROVE')}
-                              >
-                                {t('common.approve')}
-                              </button>
-                              <button
-                                type="button"
-                                className="min-h-11 rounded-md bg-red-600 px-3 py-2 text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
-                                disabled={reviewBooking.isPending}
-                                onClick={() => handleReview(booking.id, 'REJECT')}
-                              >
-                                {t('common.reject')}
-                              </button>
-                            </>
-                          ) : null}
+      <section aria-labelledby="slot-registrations-title" className="app-surface-elevated rounded-2xl p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-950 dark:text-white" id="slot-registrations-title">
+            {t('slotDetail.registrations')}
+            {registrations.length ? <Badge variant="neutral">{registrations.length}</Badge> : null}
+          </h2>
+        </div>
+        <div className="mt-4">
+          {isLoading ? (
+            <LoadingState>{t('slotDetail.loadingRegistrations')}</LoadingState>
+          ) : isError ? (
+            <ErrorState onRetry={() => void refetch()}>{t('slotDetail.loadRegistrationsFailed')}</ErrorState>
+          ) : registrations.length ? (
+            <ul className="divide-y divide-slate-200 dark:divide-slate-700">
+              {registrations.map((booking) => {
+                const penalties = penaltiesByBookingId.get(booking.id) ?? [];
+                const name = booking.studentName || booking.studentEmail || t('common.notUpdated');
+                const canReview = booking.status === 'PENDING_APPROVAL' && canMutateSlot;
+                const canPenalize = canMutateSlot && canCreatePenalty(booking);
 
-                          {canMutateSlot && canCreatePenalty(booking) ? (
-                            <button
-                              type="button"
-                              className="min-h-11 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-                              onClick={() => setSelectedBooking(booking)}
-                            >
-                              {t('slotDetail.recordPenalty')}
-                            </button>
-                          ) : null}
+                return (
+                  <li className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0 lg:flex-row lg:items-center" key={booking.id}>
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                      <Avatar name={name} />
+                      <div className="min-w-0">
+                        <p className="break-words font-semibold text-slate-950 dark:text-white">{name}</p>
+                        <p className="break-all text-sm text-slate-500 dark:text-slate-400">{booking.studentEmail || t('common.notUpdated')}</p>
+                        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{t('slotDetail.registrationTime')}: {formatDateTime(booking.createdAt, locale)}</p>
+                      </div>
+                    </div>
 
-                          {(!canMutateSlot || (booking.status !== 'PENDING_APPROVAL' && !canCreatePenalty(booking))) ? (
-                            <span className="text-slate-500">{t('common.noActions')}</span>
-                          ) : null}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="p-5 text-sm text-slate-600">{t('slotDetail.noRegistrations')}</div>
-        )}
-      </div>
+                    <div className="flex flex-wrap items-center gap-2 lg:w-64 lg:justify-end">
+                      <Badge variant={BOOKING_VARIANT[booking.status] ?? 'neutral'}>{getBookingStatusLabel(booking.status, locale)}</Badge>
+                      {penalties.map((penalty) => (
+                        <span
+                          className="rounded-full bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-700 ring-1 ring-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800"
+                          key={penalty.id}
+                          title={penalty.reason}
+                        >
+                          {formatPenaltyType(penalty.type, locale)}
+                        </span>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 lg:w-72 lg:justify-end">
+                      {canReview ? (
+                        <>
+                          <Button className="!min-w-24" disabled={reviewBooking.isPending} onClick={() => handleReview(booking.id, 'REJECT')} size="sm" type="button" variant="dangerOutline">{t('common.reject')}</Button>
+                          <Button className="!min-w-24" disabled={reviewBooking.isPending} onClick={() => handleReview(booking.id, 'APPROVE')} size="sm" type="button" variant="success">{t('common.approve')}</Button>
+                        </>
+                      ) : null}
+                      {canPenalize ? (
+                        <Button onClick={() => setSelectedBooking(booking)} size="sm" type="button" variant="outline">{t('slotDetail.recordPenalty')}</Button>
+                      ) : null}
+                      {!canReview && !canPenalize ? <span className="text-sm text-slate-500">{t('common.noActions')}</span> : null}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <EmptyState>{t('slotDetail.noRegistrations')}</EmptyState>
+          )}
+        </div>
+      </section>
 
       {managedLabId ? (
         <CancelSlotModal

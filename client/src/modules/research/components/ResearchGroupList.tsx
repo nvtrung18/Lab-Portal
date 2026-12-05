@@ -1,11 +1,10 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { Button, EmptyState, ErrorState, LoadingState } from '../../../shared/components';
 import { useI18n } from '../../../shared/i18n';
 import {
   useCreateResearchGroup,
-  useResearchEligibleStudents,
   useResearchGroupsByProject,
   useUpdateResearchGroup,
   useMilestonesByGroup,
@@ -13,9 +12,12 @@ import {
   useProductsByGroup,
   useProjectDashboardStats,
 } from '../hooks';
-import type { ResearchGroup, ResearchProject } from '../types';
+import { useProjectMembers } from '../members';
+import type { ResearchEligibleStudent, ResearchGroup, ResearchProject } from '../types';
+import { groupDetailPath, useProjectsBasePath } from '../routes';
 import { formatGroupStatus, getStatusClass } from '../utils';
 import { CreateResearchGroupModal } from './CreateResearchGroupModal';
+import { Avatar, ProgressBar } from './DetailKit';
 import { EditResearchGroupModal } from './EditResearchGroupModal';
 
 interface ResearchGroupListProps {
@@ -29,17 +31,26 @@ export function ResearchGroupList({ project, canCreate }: ResearchGroupListProps
   const [editingGroup, setEditingGroup] = useState<ResearchGroup | null>(null);
   const { data: groups = [], isError, isLoading, refetch } = useResearchGroupsByProject(project.id);
   const { data: stats } = useProjectDashboardStats(project.id);
-  const { data: students = [], isLoading: isLoadingStudents } = useResearchEligibleStudents(
-    canCreate ? project.labId : null,
-  );
+  // A research group is made of the project's own members; the old lab-wide student list no longer exists.
+  const { data: members = [], isLoading: isLoadingStudents } = useProjectMembers(canCreate ? project.id : null);
+  const students = useMemo<ResearchEligibleStudent[]>(() => members.map((member) => ({
+    id: member.userId,
+    userId: member.userId,
+    fullName: member.fullName,
+    email: member.email,
+    labId: project.labId ?? 0,
+    labName: '',
+    role: 'STUDENT',
+    status: 'ACTIVE',
+  })), [members, project.labId]);
   const createGroup = useCreateResearchGroup(project.id, project.labId);
   const updateGroup = useUpdateResearchGroup(project.id, project.labId);
 
   return (
-    <section className="min-w-0 rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+    <section className="min-w-0">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h3 className="text-lg font-semibold text-slate-950">{t('research.group.listTitle')}</h3>
+          <h3 className="text-xl font-semibold text-slate-950 dark:text-white">{t('research.group.listTitle')}</h3>
         </div>
         {canCreate ? (
           <Button onClick={() => setIsCreateOpen(true)}>
@@ -59,7 +70,7 @@ export function ResearchGroupList({ project, canCreate }: ResearchGroupListProps
           {t('research.group.noProjectGroups')}
         </EmptyState>
       ) : (
-        <div className="mt-5 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="mt-5 grid gap-5 md:grid-cols-2">
           {groups.map((group) => (
             <GroupCard
               key={group.id}
@@ -108,6 +119,15 @@ export function ResearchGroupList({ project, canCreate }: ResearchGroupListProps
   );
 }
 
+function GroupFigure({ label, value, attention = false }: { label: string; value: number | string; attention?: boolean }) {
+  return (
+    <div className="min-w-0 rounded-lg bg-slate-50 px-2 py-2 dark:bg-slate-800/50">
+      <dd className={`text-lg font-semibold tabular-nums ${attention ? 'text-amber-600 dark:text-amber-400' : 'text-slate-950 dark:text-white'}`}>{value}</dd>
+      <dt className="mt-0.5 text-[11px] leading-tight text-slate-500 dark:text-slate-400">{label}</dt>
+    </div>
+  );
+}
+
 function GroupCard({
   group,
   projectId,
@@ -125,6 +145,7 @@ function GroupCard({
   t: ReturnType<typeof useI18n>['t'];
   onEdit: () => void;
 }) {
+  const basePath = useProjectsBasePath();
   const { data: milestones = [] } = useMilestonesByGroup(group.id);
   const { data: reports = [] } = useGroupReports(group.id);
   const { data: products = [] } = useProductsByGroup(group.id);
@@ -137,87 +158,58 @@ function GroupCard({
   ).length;
 
   return (
-    <article className="flex min-w-0 flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-all hover:border-blue-500 hover:shadow-md dark:border-slate-800 dark:bg-slate-900 sm:p-5">
-      <div>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <h4 className="break-words text-base font-medium text-slate-900 dark:text-white line-clamp-2">{group.name}</h4>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 line-clamp-2">
-              {group.objective || t('research.group.noObjectiveText')}
-            </p>
-          </div>
-          <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ${getStatusClass(group.status)}`}>
-            {formatGroupStatus(group.status, locale)}
-          </span>
-        </div>
+    <article className="app-surface-elevated flex min-w-0 flex-col rounded-2xl p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <h4 className="min-w-0 flex-1 break-words text-lg font-semibold leading-snug text-slate-950 dark:text-white">{group.name}</h4>
+        <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ${getStatusClass(group.status)}`}>
+          {formatGroupStatus(group.status, locale)}
+        </span>
+      </div>
+      <p className="mt-1 line-clamp-2 break-words text-sm text-slate-500 dark:text-slate-400">
+        {group.objective || t('research.group.noObjectiveText')}
+      </p>
 
-        <div className="mt-4 grid grid-cols-1 gap-3 border-y border-slate-100 py-3 text-xs dark:border-slate-800 min-[380px]:grid-cols-2">
-          <div>
-            <span className="block font-medium text-slate-500 dark:text-slate-400">{t('research.group.leader')}</span>
-            <span className="mt-0.5 block break-words font-semibold text-slate-800 dark:text-slate-200">
-              {group.leaderName || t('common.notAssigned')}
-            </span>
-          </div>
-          <div>
-            <span className="block font-medium text-slate-500 dark:text-slate-400">{t('research.group.membersLabel')}</span>
-            <span className="mt-0.5 block font-semibold text-slate-800 dark:text-slate-200">
-              {group.memberCount ?? group.members?.length ?? 0} {t('research.group.students')}
-            </span>
-          </div>
-          <div>
-            <span className="block font-medium text-slate-500 dark:text-slate-400">{t('research.group.workMilestones')}</span>
-            <span className="mt-0.5 block font-semibold text-slate-800 dark:text-slate-200">
-              {milestones.length} {t('research.milestone.title').toLowerCase()}
-            </span>
-          </div>
-          <div>
-            <span className="block font-medium text-slate-500 dark:text-slate-400">{t('research.group.productsSubmitted')}</span>
-            <span className="mt-0.5 block font-semibold text-slate-800 dark:text-slate-200">
-              {products.length} {t('research.product.title').toLowerCase()}
-            </span>
-          </div>
-          <div>
-            <span className="block font-medium text-slate-500 dark:text-slate-400">{t('research.group.pendingReports')}</span>
-            <span className={`mt-0.5 block font-semibold ${pendingReportsCount > 0 ? 'text-orange-600 font-medium' : 'text-slate-800 dark:text-slate-200'}`}>
-              {pendingReportsCount} {t('research.report.submitted').toLowerCase()}
-            </span>
-          </div>
-          <div>
-            <span className="block font-medium text-slate-500 dark:text-slate-400">{t('research.group.averageScore')}</span>
-            <span className="mt-0.5 block font-semibold text-slate-800 dark:text-slate-200">
-              {groupStats?.averageEvaluationScore != null
-                ? groupStats.averageEvaluationScore.toFixed(1)
-                : t('research.group.noScore')}
-            </span>
-          </div>
-        </div>
-
-        <div className="mt-3 max-w-full">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-medium text-slate-500 dark:text-slate-400">{t('research.group.taskProgress')}</span>
-            <span className="font-medium text-slate-800 dark:text-slate-200">{taskCompletionRate}%</span>
-          </div>
-          <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-            <div
-              className="h-full rounded-full bg-emerald-500 transition-all duration-300"
-              style={{ width: `${taskCompletionRate}%` }}
-            />
-          </div>
+      <div className="mt-4 flex items-center gap-2.5">
+        <Avatar name={group.leaderName ?? '?'} size="sm" />
+        <div className="min-w-0 leading-tight">
+          <p className="text-xs text-slate-500 dark:text-slate-400">{t('research.group.leader')}</p>
+          <p className="break-words text-sm font-semibold text-slate-900 dark:text-slate-100">{group.leaderName || t('common.notAssigned')}</p>
         </div>
       </div>
 
-      <div className="mt-5 flex flex-wrap gap-2 pt-2">
-        <Link
-          className="inline-flex h-8 min-h-[32px] min-w-0 flex-1 items-center justify-center rounded-md bg-slate-900 px-3 text-center text-xs font-semibold text-white transition-colors hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
-          to={`/app/research/projects/${projectId}/groups/${group.id}`}
-        >
-          {t('research.group.viewDetails')}
-        </Link>
-        {canCreate ? (
-          <Button onClick={onEdit} size="sm" variant="outline">
-            {t('research.group.edit')}
-          </Button>
-        ) : null}
+      <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
+        <GroupFigure label={t('research.group.membersLabel')} value={group.memberCount ?? group.members?.length ?? 0} />
+        <GroupFigure label={t('research.group.workMilestones')} value={milestones.length} />
+        <GroupFigure label={t('research.group.productsSubmitted')} value={products.length} />
+        <GroupFigure attention={pendingReportsCount > 0} label={t('research.group.pendingReports')} value={pendingReportsCount} />
+        <GroupFigure
+          label={t('research.group.averageScore')}
+          value={groupStats?.averageEvaluationScore != null ? groupStats.averageEvaluationScore.toFixed(1) : '—'}
+        />
+      </dl>
+
+      <div className="mt-4">
+        <div className="flex items-center justify-between text-xs">
+          <span className="font-medium text-slate-500 dark:text-slate-400">{t('research.group.taskProgress')}</span>
+          <span className="font-semibold tabular-nums text-slate-800 dark:text-slate-200">{taskCompletionRate}%</span>
+        </div>
+        <ProgressBar className="mt-1.5" value={taskCompletionRate} />
+      </div>
+
+      <div className="mt-auto pt-5">
+        <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-4 dark:border-slate-700">
+          <Link
+            className="app-button app-button-primary inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--lab-brand-radius)] border px-3 py-1 text-center text-xs font-semibold leading-none transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2"
+            to={groupDetailPath(basePath, projectId, group.id)}
+          >
+            {t('research.group.viewDetails')}
+          </Link>
+          {canCreate ? (
+            <Button className="!min-w-24" onClick={onEdit} size="sm" variant="outline">
+              {t('research.group.edit')}
+            </Button>
+          ) : null}
+        </div>
       </div>
     </article>
   );
