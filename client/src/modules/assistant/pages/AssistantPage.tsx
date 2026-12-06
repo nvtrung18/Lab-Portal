@@ -312,12 +312,14 @@ export function AssistantPage() {
     <section className="mx-auto max-w-6xl">
       <PageHeader className="mb-6" icon={Bot} title={t('assistant.title')} />
 
-      <div className="grid min-h-[560px] min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900 md:min-h-[680px] md:grid-cols-[260px_minmax(0,1fr)]">
-        <aside className="border-b border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950 md:border-b-0 md:border-r">
+      {/* From md up the panel fills the rest of the viewport (top bar, page padding and page header ≈ 18.5rem), so the
+          page itself never scrolls: only the conversation list and the message list scroll inside the panel. */}
+      <div className="grid min-h-[560px] min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900 md:h-[calc(100dvh-18.5rem)] md:min-h-[360px] md:grid-cols-[260px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]">
+        <aside className="border-b border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950 md:flex md:min-h-0 md:flex-col md:border-b-0 md:border-r">
           <Button disabled={chatMutation.isPending || actionMutation.isPending || deleteConversationMutation.isPending} className="w-full" onClick={startNewConversation} type="button" variant="outline">
             <Plus aria-hidden="true" className="h-4 w-4" /> {t('assistant.newConversation')}
           </Button>
-          <div className="mt-3 max-h-40 space-y-1 overflow-y-auto md:max-h-[600px]">
+          <div className="mt-3 max-h-40 space-y-1 overflow-y-auto md:max-h-none md:min-h-0 md:flex-1">
             {conversations.data?.map((item) => (
               <div
                 className={`flex min-h-11 w-full items-start gap-1 rounded-lg pr-1 text-left text-sm transition-colors duration-200 ${
@@ -356,8 +358,8 @@ export function AssistantPage() {
           </div>
         </aside>
 
-        <div className="flex min-w-0 flex-col">
-          <div ref={scrollRef} aria-live="polite" className="max-h-[65dvh] flex-1 space-y-5 overflow-y-auto bg-slate-50/40 p-4 dark:bg-slate-950/20 sm:p-6">
+        <div className="flex min-h-0 min-w-0 flex-col">
+          <div ref={scrollRef} aria-live="polite" className="max-h-[65dvh] min-h-0 flex-1 space-y-5 overflow-y-auto md:max-h-none bg-slate-50/40 p-4 dark:bg-slate-950/20 sm:p-6">
           {conversation.hasNextPage ? (
             <div className="flex justify-center">
               <Button
@@ -396,7 +398,8 @@ export function AssistantPage() {
             </div>
           ) : turns.map((turn) => (
             <article className="space-y-3" key={turn.id}>
-              <div className="ml-auto max-w-[92%] break-words rounded-2xl rounded-br-md bg-slate-900 px-4 py-3 text-white dark:bg-slate-100 dark:text-slate-950 sm:max-w-[85%]">
+              {/* Arbitrary navy instead of bg-slate-900: the admin-shell light theme repaints bg-slate-900 white, which hid the white question text. */}
+              <div className="ml-auto max-w-[92%] break-words rounded-2xl rounded-br-md bg-[#0f172a] px-4 py-3 text-white dark:bg-slate-100 dark:text-slate-950 sm:max-w-[85%]">
                 <div className="mb-1 flex items-center gap-2 text-xs font-semibold opacity-70"><UserRound aria-hidden="true" className="h-3.5 w-3.5" /> {t('assistant.you')}</div>
                 <p className="whitespace-pre-wrap text-sm leading-6">{turn.question}</p>
               </div>
