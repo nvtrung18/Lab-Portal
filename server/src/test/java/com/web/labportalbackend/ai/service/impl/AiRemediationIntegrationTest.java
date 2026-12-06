@@ -103,7 +103,9 @@ class AiRemediationIntegrationTest {
             if ("true".equalsIgnoreCase(System.getenv("LAB_PORTAL_LOCAL_AI_IT"))) {
                 throw new IllegalStateException("HTTP fixtures require the disposable MySQL runner");
             }
-            properties.add("spring.datasource.url", () -> "jdbc:h2:mem:lab_portal_test;MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE;DB_CLOSE_DELAY=-1");
+            // A database of its own: these tests commit real rows, which must not leak into the shared
+            // lab_portal_test database that cached contexts of other test classes keep using.
+            properties.add("spring.datasource.url", () -> "jdbc:h2:mem:lab_portal_test_ai_remediation;MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE;DB_CLOSE_DELAY=-1");
             properties.add("spring.datasource.driver-class-name", () -> "org.h2.Driver");
             properties.add("spring.datasource.username", () -> "sa");
             properties.add("spring.datasource.password", () -> "");

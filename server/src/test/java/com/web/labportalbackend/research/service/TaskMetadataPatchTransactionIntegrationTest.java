@@ -32,7 +32,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
-@SpringBootTest
+// Commits real rows, so it gets its own in-memory database instead of the shared lab_portal_test one.
+@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:lab_portal_test_task_metadata_tx;MODE=MySQL;"
+        + "DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE;DB_CLOSE_DELAY=-1")
 class TaskMetadataPatchTransactionIntegrationTest {
 
     @Autowired TaskService taskService;

@@ -60,7 +60,9 @@ import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.times;
 
-@SpringBootTest
+// Commits real rows, so it gets its own in-memory database instead of the shared lab_portal_test one.
+@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:lab_portal_test_proposal_submission_tx;MODE=MySQL;"
+        + "DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE;DB_CLOSE_DELAY=-1")
 class TaskProposalSubmissionTransactionIntegrationTest {
 
     @Autowired TaskProposalService taskProposalService;
