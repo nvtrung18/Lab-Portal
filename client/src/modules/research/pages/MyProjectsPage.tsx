@@ -16,7 +16,10 @@ import { useResearchProjectsByLab } from '../hooks';
 type Tab = 'projects' | 'members' | 'applications';
 const TABS: Tab[] = ['projects', 'members', 'applications'];
 
-/** A manager's own projects (Senior or Project Manager): the projects, who is in them, and who asks to join. */
+/**
+ * A manager's own projects (Senior or Project Manager, or an admin who leads projects): the projects, who is in
+ * them, and who asks to join.
+ */
 export function MyProjectsPage() {
   const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -40,7 +43,7 @@ export function MyProjectsPage() {
   if (isLoading) {
     return <div aria-busy="true" className="h-40 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800" />;
   }
-  if (!permissions.hasProjectRole) return <Navigate to="/403" replace />;
+  if (!permissions.hasProjectRole && !permissions.isAdmin) return <Navigate to="/403" replace />;
   if (!labId) {
     return (
       <section className="rounded-xl border border-amber-200 bg-white p-6 text-sm text-amber-700 shadow-sm dark:border-amber-900/50 dark:bg-slate-900 dark:text-amber-400">
@@ -94,7 +97,7 @@ export function MyProjectsPage() {
       <div role="tabpanel">
         {tab === 'projects' ? (
           <ResearchProjectList
-            canApprove={permissions.isProjectApprover}
+            canApprove={permissions.canApproveProjects}
             canCreate={permissions.canCreateProject}
             currentUserId={userId}
             labId={labId}

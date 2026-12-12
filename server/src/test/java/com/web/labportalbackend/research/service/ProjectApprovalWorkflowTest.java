@@ -170,6 +170,32 @@ class ProjectApprovalWorkflowTest {
     }
 
     @Test
+    void labHead_approvesAndRejectsLikeTheSeniorManager_butAPlainAdminCannot() {
+        User labHead = saveUser("lab_head", "ADMIN", "LAB_HEAD");
+        Long toApprove = submittedProject("Approved by the Lab Head");
+        Long toReject = submittedProject("Rejected by the Lab Head");
+
+        actAs(admin);
+        assertThrows(AccessDeniedException.class, () -> projectService.approve(toApprove));
+
+        actAs(labHead);
+        assertEquals(ProjectApprovalStatus.APPROVED, projectService.approve(toApprove).getApprovalStatus());
+        RejectProjectRequest reason = new RejectProjectRequest();
+        reason.setReason("Chưa rõ mục tiêu");
+        assertEquals(ProjectApprovalStatus.REJECTED, projectService.reject(toReject, reason).getApprovalStatus());
+    }
+
+    @Test
+    void labHead_createsAnAlreadyApprovedProject() {
+        actAs(saveUser("lab_head_creator", "ADMIN", "LAB_HEAD"));
+
+        ProjectResponse created = projectService.createResearchProject(request("Lab Head roadmap"));
+
+        assertEquals(ProjectApprovalStatus.APPROVED, created.getApprovalStatus());
+        assertEquals(ProjectStatus.PLANNED, created.getStatus());
+    }
+
+    @Test
     void reject_storesTheReason_andTheLeadMayEditAndSubmitAgain() {
         Long id = submittedProject("Reject me");
 

@@ -59,6 +59,8 @@ const ResearchPage = lazy(() => import('../../modules/research/pages/ResearchPag
   .then((module) => ({ default: module.ResearchPage })));
 const MyProjectsPage = lazy(() => import('../../modules/research/pages/MyProjectsPage')
   .then((module) => ({ default: module.MyProjectsPage })));
+const ProjectReviewPage = lazy(() => import('../../modules/research/pages/ProjectReviewPage')
+  .then((module) => ({ default: module.ProjectReviewPage })));
 const ResearchProjectDetailPage = lazy(() => import('../../modules/research/pages/ResearchProjectDetailPage')
   .then((module) => ({ default: module.ResearchProjectDetailPage })));
 const ResearchGroupDetailPage = lazy(() => import('../../modules/research/pages/ResearchGroupDetailPage')
@@ -104,6 +106,19 @@ export function AppRouter() {
           <Route path="face-profile" element={<Navigate to="/admin/profile" replace />} />
           <Route path="knowledge" element={<KnowledgePage />} />
           <Route path="operational-logs" element={<OperationalLogsPage />} />
+          {/* Facility work, the same pages the Facility Manager uses under /app. */}
+          <Route path="lab-slots" element={<LabSlotsPage />} />
+          <Route path="lab-slots/:slotId" element={<SlotDetailPage />} />
+          <Route path="checkin-scan" element={<DeferredPage><CheckInPage /></DeferredPage>} />
+          <Route path="cleaning" element={<CleaningPage />} />
+          <Route path="complaints" element={<ManagerComplaintsPage />} />
+          {/* Projects the admin leads, the same pages a Project Manager uses under /app/my-projects. */}
+          <Route path="my-projects" element={<DeferredPage><MyProjectsPage /></DeferredPage>} />
+          <Route path="my-projects/:projectId" element={<DeferredPage><ResearchProjectDetailPage /></DeferredPage>} />
+          <Route path="my-projects/:projectId/groups/:groupId" element={<DeferredPage><ResearchGroupDetailPage /></DeferredPage>} />
+          <Route element={<ProtectedRoute allowedRoles={[LAB_HEAD]} />}>
+            <Route path="review-projects" element={<DeferredPage><ProjectReviewPage /></DeferredPage>} />
+          </Route>
         </Route>
       </Route>
 

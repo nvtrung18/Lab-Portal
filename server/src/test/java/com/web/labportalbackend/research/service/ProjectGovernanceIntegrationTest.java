@@ -196,6 +196,65 @@ class ProjectGovernanceIntegrationTest {
     }
 
     @Test
+    void vacateProjectLead_leavesLiveProjectsWithoutALead_andDeletesDrafts() {
+        actAs(lead);
+        CreateResearchProjectRequest request = new CreateResearchProjectRequest();
+        request.setTitle("Unsubmitted draft");
+        Long draft = projectService.createResearchProject(request).getId();
+        actAs(admin);
+
+        governanceService.vacateProjectLead(lead.getId());
+
+        assertFalse(userRepository.findById(lead.getId()).orElseThrow().hasRole("PROJECT_LEAD"));
+        assertNull(projectRepository.findById(projectId).orElseThrow().getManager());
+        assertTrue(projectMemberRepository.existsByProjectIdAndUserIdAndActiveTrueAndDeletedFalse(projectId, lead.getId()),
+                "the previous lead keeps access to the work as a member");
+        assertTrue(projectRepository.findById(draft).orElseThrow().getDeleted());
+
+        governanceService.replaceLead(projectId, secondLead.getId());
+        assertEquals(secondLead.getId(), projectRepository.findById(projectId).orElseThrow().getManager().getId());
+    }
+
+    @Test
+    void vacateProjectApprover_leavesTheirOwnProjectsWithoutALead() {
+        actAs(approver);
+        CreateResearchProjectRequest request = new CreateResearchProjectRequest();
+        request.setTitle("Created by the approver");
+        Long ownProject = projectService.createResearchProject(request).getId();
+
+        systemRoleService.vacateProjectApprover(approver.getId());
+
+        assertNull(projectRepository.findById(ownProject).orElseThrow().getManager());
+        assertEquals(lead.getId(), projectRepository.findById(projectId).orElseThrow().getManager().getId());
+        assertTrue(projectMemberRepository.existsByProjectIdAndUserIdAndActiveTrueAndDeletedFalse(
+                ownProject, approver.getId()));
+    }
+
+    @Test
+    void anAdminCreatesAProjectAsItsLead_andItStillNeedsApproval() {
+        var created = projectService.createResearchProject(titled("Admin led project"));
+
+        assertEquals(admin.getId(), created.getManagerId());
+        assertEquals("DRAFT", created.getApprovalStatus().name());
+        assertTrue(userRepository.findById(admin.getId()).orElseThrow().hasRole("PROJECT_LEAD"));
+        projectService.submit(created.getId());
+        actAs(approver);
+        assertEquals("APPROVED", projectService.approve(created.getId()).getApprovalStatus().name());
+    }
+
+    @Test
+    void aMemberWithoutAManagerRoleCannotCreateProjects() {
+        actAs(alice);
+        assertThrows(AccessDeniedException.class, () -> projectService.createResearchProject(titled("Not allowed")));
+    }
+
+    private CreateResearchProjectRequest titled(String title) {
+        CreateResearchProjectRequest request = new CreateResearchProjectRequest();
+        request.setTitle(title);
+        return request;
+    }
+
+    @Test
     void aProjectLedByTheSeniorManagerNeedsNoApproval_atCreationNorAfterEdits() {
         actAs(approver);
         CreateResearchProjectRequest request = new CreateResearchProjectRequest();

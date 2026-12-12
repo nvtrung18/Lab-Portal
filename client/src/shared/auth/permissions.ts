@@ -59,8 +59,10 @@ export function getPermissions(user: PermissionUser | null | undefined) {
     isAdmin,
     isLabHead: has(LAB_HEAD),
     isProjectApprover: has(PROJECT_APPROVER),
-    // A Facility Manager may also propose a project: it is a draft the Senior Manager approves.
-    canCreateProject: has(PROJECT_LEAD, PROJECT_APPROVER, FACILITY_MANAGER),
+    // The Lab Head approves submitted projects as well as the Senior Manager.
+    canApproveProjects: has(PROJECT_APPROVER, LAB_HEAD),
+    // A Facility Manager or an admin may also propose a project: it is a draft the Senior Manager approves.
+    canCreateProject: isAdmin || has(PROJECT_LEAD, PROJECT_APPROVER, FACILITY_MANAGER),
     hasProjectRole: has(...PROJECT_ROLES),
     isFacilityManager,
     hasFacilityDuty,

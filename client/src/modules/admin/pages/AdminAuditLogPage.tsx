@@ -38,6 +38,8 @@ const actionLabelKeys: Record<string, string> = {
   REVOKE_ADMIN: 'audit.action.revokeAdmin',
   ASSIGN_LAB_HEAD: 'audit.action.assignLabHead',
   ASSIGN_PROJECT_APPROVER: 'audit.action.assignProjectApprover',
+  REVOKE_LAB_HEAD: 'audit.action.revokeLabHead',
+  REVOKE_PROJECT_APPROVER: 'audit.action.revokeProjectApprover',
   ASSIGN_FACILITY_MANAGER: 'audit.action.assignFacilityManager',
   REMOVE_FACILITY_MANAGER: 'audit.action.removeFacilityManager',
   GRANT_PROJECT_LEAD: 'audit.action.grantProjectLead',

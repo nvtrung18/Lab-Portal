@@ -73,36 +73,44 @@ public class SystemRoleServiceImpl implements SystemRoleService {
         if (!target.hasRole(SystemRoleNames.ADMIN)) {
             throw new IllegalArgumentException("Người dùng không phải admin.");
         }
-        User successor = requireEligibleUser(request.getSuccessorUserId());
-        if (successor.getId().equals(target.getId())) {
+        // Root may leave the successor empty: the role simply goes and nobody inherits the admin's work.
+        User successor = request.getSuccessorUserId() == null ? null : requireEligibleUser(request.getSuccessorUserId());
+        if (successor != null && successor.getId().equals(target.getId())) {
             throw new IllegalArgumentException("Người kế thừa phải khác người bị gỡ quyền admin.");
         }
 
         boolean wasLabHead = target.hasRole(SystemRoleNames.LAB_HEAD);
         Long newLabHeadId = request.getNewLabHeadUserId();
-        if (wasLabHead && newLabHeadId == null) {
-            throw new IllegalArgumentException("Phải chọn Trưởng phòng thí nghiệm mới khi gỡ quyền admin của Trưởng phòng thí nghiệm hiện tại.");
-        }
         if (!wasLabHead && newLabHeadId != null) {
             throw new IllegalArgumentException("Chỉ chọn Trưởng phòng thí nghiệm mới khi gỡ quyền admin của Trưởng phòng thí nghiệm hiện tại.");
         }
-        if (wasLabHead && newLabHeadId.equals(target.getId())) {
+        if (wasLabHead && target.getId().equals(newLabHeadId)) {
             throw new IllegalArgumentException("Trưởng phòng thí nghiệm mới phải khác người bị gỡ quyền admin.");
         }
 
         target.removeRole(requireRole(SystemRoleNames.ADMIN));
-        if (!successor.hasRole(SystemRoleNames.ADMIN)) {
+        if (successor != null && !successor.hasRole(SystemRoleNames.ADMIN)) {
             successor.addRole(requireRole(SystemRoleNames.ADMIN));
             projectNotificationService.roleGranted(successor, ADMIN_LABEL);
         }
         projectNotificationService.roleRemoved(target, ADMIN_LABEL, successor);
         userRepository.save(target);
-        userRepository.save(successor);
-        // The facility managers the revoked admin assigned are now attributed to the successor.
-        facilityManagerRepository.reassignAssigner(target.getId(), successor.getId());
+        if (successor != null) {
+            userRepository.save(successor);
+            // The facility managers the revoked admin assigned are now attributed to the successor.
+            facilityManagerRepository.reassignAssigner(target.getId(), successor.getId());
+        }
 
-        if (wasLabHead) {
-            User newLabHead = newLabHeadId.equals(successor.getId()) ? successor : requireEligibleUser(newLabHeadId);
+        if (wasLabHead && newLabHeadId == null) {
+            // The Lab Head must be an admin, so losing ADMIN without a new Lab Head leaves the position empty.
+            target.removeRole(requireRole(SystemRoleNames.LAB_HEAD));
+            userRepository.save(target);
+            projectNotificationService.roleRemoved(target, LAB_HEAD_LABEL, null);
+            auditLogService.logCurrentUser(AuditAction.REVOKE_LAB_HEAD, AuditModule.USER, "USER", target.getId(),
+                    "Root đã gỡ vai trò Trưởng phòng thí nghiệm của " + displayName(target) + ", để trống vị trí này.");
+        } else if (wasLabHead) {
+            User newLabHead = successor != null && newLabHeadId.equals(successor.getId())
+                    ? successor : requireEligibleUser(newLabHeadId);
             if (!newLabHead.hasRole(SystemRoleNames.ADMIN)) {
                 throw new IllegalArgumentException("Trưởng phòng thí nghiệm mới phải là admin.");
             }
@@ -112,8 +120,41 @@ public class SystemRoleServiceImpl implements SystemRoleService {
                     "Root đã chọn " + displayName(newLabHead) + " làm Trưởng phòng thí nghiệm thay " + displayName(target) + ".");
         }
         auditLogService.logCurrentUser(AuditAction.REVOKE_ADMIN, AuditModule.USER, "USER", target.getId(),
-                "Root đã gỡ quyền admin của " + displayName(target) + ", người kế thừa: " + displayName(successor) + ".");
+                "Root đã gỡ quyền admin của " + displayName(target)
+                        + (successor == null ? ", không có người kế thừa." : ", người kế thừa: " + displayName(successor) + "."));
         return AuthMapper.toUserResponse(target);
+    }
+
+    @Override
+    @Transactional
+    public UserResponse vacateLabHead(Long userId) {
+        User target = requireUser(userId);
+        if (!target.hasRole(SystemRoleNames.LAB_HEAD)) {
+            throw new IllegalArgumentException("Người dùng không phải Trưởng phòng thí nghiệm.");
+        }
+        target.removeRole(requireRole(SystemRoleNames.LAB_HEAD));
+        User saved = userRepository.save(target);
+        projectNotificationService.roleRemoved(saved, LAB_HEAD_LABEL, null);
+        auditLogService.logCurrentUser(AuditAction.REVOKE_LAB_HEAD, AuditModule.USER, "USER", saved.getId(),
+                "Root đã gỡ vai trò Trưởng phòng thí nghiệm của " + displayName(saved) + ", để trống vị trí này.");
+        return AuthMapper.toUserResponse(saved);
+    }
+
+    @Override
+    @Transactional
+    public UserResponse vacateProjectApprover(Long userId) {
+        User target = requireUser(userId);
+        if (!target.hasRole(SystemRoleNames.PROJECT_APPROVER)) {
+            throw new IllegalArgumentException("Người dùng không phải Quản lý cấp cao.");
+        }
+        target.removeRole(requireRole(SystemRoleNames.PROJECT_APPROVER));
+        User saved = userRepository.save(target);
+        // Nobody inherits the projects the Senior Manager created; they wait without a lead for an admin to assign one.
+        projectGovernanceService.releaseApproverProjects(saved);
+        projectNotificationService.roleRemoved(saved, APPROVER_LABEL, null);
+        auditLogService.logCurrentUser(AuditAction.REVOKE_PROJECT_APPROVER, AuditModule.USER, "USER", saved.getId(),
+                "Root đã gỡ vai trò Quản lý cấp cao của " + displayName(saved) + ", để trống vị trí này.");
+        return AuthMapper.toUserResponse(saved);
     }
 
     @Override

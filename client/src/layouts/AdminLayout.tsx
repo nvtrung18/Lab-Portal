@@ -5,14 +5,20 @@ import {
   Bell,
   BookOpenCheck,
   Bot,
+  CalendarDays,
   CircleUserRound,
   ClipboardList,
   FlaskConical,
+  FolderKanban,
   Globe,
   LayoutDashboard,
+  ListChecks,
   LogOut,
   Menu,
+  MessageSquareWarning,
+  ScanFace,
   Settings2,
+  Sparkles,
   UsersRound,
   type LucideIcon,
 } from 'lucide-react';
@@ -20,6 +26,7 @@ import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
 import { clearAuthTokens, getStoredUser } from '../shared/api';
+import { getPermissions } from '../shared/auth/permissions';
 import { Button, LanguageSwitcher, Modal, PortalBrand, ThemeToggle } from '../shared/components';
 import { useI18n } from '../shared/i18n';
 
@@ -28,6 +35,8 @@ interface NavItem {
   path: string;
   groupKey: string;
   icon: LucideIcon;
+  /** Shown only to the Lab Head. */
+  labHeadOnly?: boolean;
 }
 
 const adminNavItems: NavItem[] = [
@@ -35,6 +44,15 @@ const adminNavItems: NavItem[] = [
   { labelKey: 'nav.website', path: '/admin/website', groupKey: 'nav.adminOverviewGroup', icon: Globe },
   { labelKey: 'nav.users', path: '/admin/users', groupKey: 'nav.adminManagementGroup', icon: UsersRound },
   { labelKey: 'nav.projectsAdmin', path: '/admin/projects', groupKey: 'nav.adminManagementGroup', icon: FlaskConical },
+  // Projects the admin created and leads as a Project Manager (the same pages as /app/my-projects).
+  { labelKey: 'nav.myLab', path: '/admin/my-projects', groupKey: 'nav.adminManagementGroup', icon: FolderKanban },
+  // The Lab Head approves submitted projects as the Senior Manager does.
+  { labelKey: 'nav.reviewProjects', path: '/admin/review-projects', groupKey: 'nav.adminManagementGroup', icon: ListChecks, labHeadOnly: true },
+  // Admins and the Lab Head do the Facility Manager's work too (the facility APIs already accept ADMIN).
+  { labelKey: 'nav.labSlots', path: '/admin/lab-slots', groupKey: 'nav.facilityGroup', icon: CalendarDays },
+  { labelKey: 'nav.checkinStation', path: '/admin/checkin-scan', groupKey: 'nav.facilityGroup', icon: ScanFace },
+  { labelKey: 'nav.cleaning', path: '/admin/cleaning', groupKey: 'nav.facilityGroup', icon: Sparkles },
+  { labelKey: 'nav.complaints', path: '/admin/complaints', groupKey: 'nav.facilityGroup', icon: MessageSquareWarning },
   { labelKey: 'nav.adminOperations', path: '/admin/operational-logs', groupKey: 'nav.adminMonitoringGroup', icon: Activity },
   { labelKey: 'nav.auditLogs', path: '/admin/audit-logs', groupKey: 'nav.adminMonitoringGroup', icon: ClipboardList },
   { labelKey: 'nav.systemConfig', path: '/admin/system-config', groupKey: 'nav.adminToolsGroup', icon: Settings2 },
@@ -48,9 +66,11 @@ export function AdminLayout() {
   const { t } = useI18n();
   const navigate = useNavigate();
   const location = useLocation();
-  const currentPage = adminNavItems.find(item => location.pathname === item.path || location.pathname.startsWith(`${item.path}/`));
   const queryClient = useQueryClient();
   const user = getStoredUser();
+  const isLabHead = getPermissions(user).isLabHead;
+  const navItems = adminNavItems.filter((item) => !item.labHeadOnly || isLabHead);
+  const currentPage = navItems.find(item => location.pathname === item.path || location.pathname.startsWith(`${item.path}/`));
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
 
   useEffect(() => {
@@ -72,13 +92,13 @@ export function AdminLayout() {
         {t('common.skipMenu')}
       </a>
       <aside className="app-sidebar app-surface fixed inset-y-0 left-0 z-30 hidden w-64 overflow-y-auto border-r border-slate-200 px-4 py-6 dark:border-slate-800 dark:bg-slate-950 lg:block">
-        <SidebarContent navItems={adminNavItems} onNavigate={() => setIsMobileNavOpen(false)} />
+        <SidebarContent navItems={navItems} onNavigate={() => setIsMobileNavOpen(false)} />
       </aside>
 
       <Modal id="admin-navigation-drawer" placement="drawer" closeOnBackdrop
         isOpen={isMobileNavOpen} title={t('layout.adminPortal')} subtitle={t('layout.adminRole')}
         closeLabel={t('common.closeMenu')} onClose={() => setIsMobileNavOpen(false)}>
-        <SidebarContent navItems={adminNavItems} compact onNavigate={() => setIsMobileNavOpen(false)} />
+        <SidebarContent navItems={navItems} compact onNavigate={() => setIsMobileNavOpen(false)} />
       </Modal>
 
       <div className="min-w-0 lg:pl-64">

@@ -190,6 +190,50 @@ public class ProjectGovernanceServiceImpl implements ProjectGovernanceService {
 
     @Override
     @Transactional
+    public UserResponse vacateProjectLead(Long userId) {
+        User target = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User", userId));
+        if (!target.hasRole(SystemRoleNames.PROJECT_LEAD)) {
+            throw new IllegalArgumentException("The user does not have the PROJECT_LEAD role");
+        }
+        int released = 0;
+        int deleted = 0;
+        for (ProjectEntity project : projectRepository.findByManagerId(userId)) {
+            if (project.getApprovedAt() != null || project.getApprovalStatus() == ProjectApprovalStatus.PENDING) {
+                releaseLead(project, target);
+                released++;
+            } else {
+                project.setActive(false);
+                project.setDeleted(true);
+                projectRepository.save(project);
+                deleted++;
+            }
+        }
+        target.removeRole(requireRole(SystemRoleNames.PROJECT_LEAD));
+        User saved = userRepository.save(target);
+        projectNotificationService.roleRemoved(saved, PROJECT_LEAD_LABEL, null);
+        audit(AuditAction.REVOKE_PROJECT_LEAD, null, "Root đã gỡ quyền Quản lý dự án của " + displayName(saved)
+                + ", không có người kế thừa"
+                + (released == 0 ? "" : "; " + released + " dự án đang chờ giao Quản lý dự án mới")
+                + (deleted == 0 ? "" : "; đã xóa " + deleted + " dự án chưa duyệt") + ".");
+        return AuthMapper.toUserResponse(saved);
+    }
+
+    @Override
+    @Transactional
+    public void releaseApproverProjects(User oldApprover) {
+        if (oldApprover == null) {
+            return;
+        }
+        for (ProjectEntity project : projectRepository.findByManagerId(oldApprover.getId())) {
+            if (project.getCreatedBy() != null && Objects.equals(project.getCreatedBy().getId(), oldApprover.getId())) {
+                releaseLead(project, oldApprover);
+            }
+        }
+    }
+
+    @Override
+    @Transactional
     public void transferApproverProjects(User oldApprover, User newApprover) {
         if (oldApprover == null || newApprover == null || oldApprover.getId().equals(newApprover.getId())) {
             return;
@@ -220,6 +264,13 @@ public class ProjectGovernanceServiceImpl implements ProjectGovernanceService {
             newLead.addRole(requireRole(SystemRoleNames.PROJECT_LEAD));
             userRepository.save(newLead);
         }
+    }
+
+    /** Leaves the project without a lead; the previous lead keeps a membership so their work stays reachable. */
+    private void releaseLead(ProjectEntity project, User oldLead) {
+        projectMembershipService.ensureMember(project, oldLead, ProjectMemberSource.ADMIN_ASSIGNMENT, null);
+        project.setManager(null);
+        projectRepository.save(project);
     }
 
     private ProjectMemberResponse toResponse(ProjectMemberEntity member, ProjectEntity project) {

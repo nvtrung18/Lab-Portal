@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom';
 
 import { Avatar, MetricCard } from '../../research/components/DetailKit';
 import { Badge, Button, ConfirmDialog, EmptyState, ErrorState, LoadingState, type BadgeVariant } from '../../../shared/components';
+import { usePortalBasePath } from '../../../shared/hooks';
 import { translate, useI18n, type Locale } from '../../../shared/i18n';
 import { getManagedLabId } from '../../../shared/utils/membership';
 import { useCreatePenalty, useSlotPenalties } from '../../penalty/hooks';
@@ -59,6 +60,7 @@ function canCreatePenalty(booking: BookingResponse) {
 
 export function SlotDetailPage() {
   const { locale, t } = useI18n();
+  const portalBase = usePortalBasePath();
   const { slotId } = useParams();
   const numericSlotId = Number(slotId);
   const [cancelSlotId, setCancelSlotId] = useState<number | null>(null);
@@ -136,7 +138,7 @@ export function SlotDetailPage() {
       <header className="app-surface-elevated overflow-hidden rounded-2xl">
         <div aria-hidden="true" className="h-1.5 bg-gradient-to-r from-teal-500 via-emerald-400 to-sky-400" />
         <div className="p-5 sm:p-6">
-          <Link className="inline-flex min-h-11 items-center gap-1.5 rounded-lg text-sm font-semibold text-slate-600 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 dark:text-slate-300 dark:hover:text-white" to="/app/lab-slots">
+          <Link className="inline-flex min-h-11 items-center gap-1.5 rounded-lg text-sm font-semibold text-slate-600 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 dark:text-slate-300 dark:hover:text-white" to={`${portalBase}/lab-slots`}>
             <ArrowLeft aria-hidden="true" className="h-4 w-4" />{t('nav.labSlots')}
           </Link>
           <div className="mt-1 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
