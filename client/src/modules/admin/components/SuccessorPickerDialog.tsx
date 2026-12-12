@@ -13,8 +13,12 @@ interface SuccessorPickerDialogProps {
   /** When set, a second choice is shown: the new holder of a single-holder role the leaver also held. */
   extraLabel?: string;
   extraCandidates?: AdminUser[];
-  /** Roles that may be left empty (Secretary, Facility Manager) let the caller skip the successor. */
+  /** Roles that may be left empty let the caller skip the successor. */
   optional?: boolean;
+  /** The second choice may be left empty too. */
+  extraOptional?: boolean;
+  /** Explains what happens when the successor is left empty. */
+  emptyHint?: string;
   pending?: boolean;
   onCancel: () => void;
   onConfirm: (successorUserId: number | null, extraUserId: number | null) => void;
@@ -33,6 +37,8 @@ export function SuccessorPickerDialog({
   extraLabel,
   extraCandidates = [],
   optional = false,
+  extraOptional = false,
+  emptyHint,
   pending = false,
   onCancel,
   onConfirm,
@@ -53,7 +59,7 @@ export function SuccessorPickerDialog({
   if (!open) return null;
 
   const needsExtra = Boolean(extraLabel);
-  const canConfirm = (optional || successor !== '') && (!needsExtra || extra !== '');
+  const canConfirm = (optional || successor !== '') && (!needsExtra || extraOptional || extra !== '');
 
   return (
     <Modal
@@ -86,10 +92,12 @@ export function SuccessorPickerDialog({
             value={successor}
             onChange={(event) => setSuccessor(event.target.value)}
           >
-            <option value="">{t('governance.pickUser')}</option>
+            <option value="">{optional ? t('governance.leaveEmpty') : t('governance.pickUser')}</option>
             {candidates.map((user) => <option key={user.id} value={user.id}>{label(user)}</option>)}
           </select>
-          <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{t('governance.successorHint')}</p>
+          <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+            {optional && successor === '' && emptyHint ? emptyHint : t('governance.successorHint')}
+          </p>
         </div>
         {needsExtra ? (
           <div>
@@ -102,7 +110,7 @@ export function SuccessorPickerDialog({
               value={extra}
               onChange={(event) => setExtra(event.target.value)}
             >
-              <option value="">{t('governance.pickUser')}</option>
+              <option value="">{extraOptional ? t('governance.leaveEmpty') : t('governance.pickUser')}</option>
               {extraCandidates.map((user) => <option key={user.id} value={user.id}>{label(user)}</option>)}
             </select>
           </div>

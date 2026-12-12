@@ -13,10 +13,10 @@ export async function grantAdmin(userId: number): Promise<AdminUser> {
   return response.data.data;
 }
 
-/** An admin is always removed together with a successor who takes over their work. */
+/** The successor (and the new Lab Head when the Lab Head leaves) may be null: the position is then left empty. */
 export async function revokeAdmin(
   userId: number,
-  successorUserId: number,
+  successorUserId: number | null,
   newLabHeadUserId?: number | null,
 ): Promise<AdminUser> {
   const response = await apiClient.post<Response<AdminUser>>(`/api/root/admins/${userId}/revoke`, {
@@ -57,6 +57,18 @@ export async function rootRevokeProjectLead(userId: number, successorUserId: num
     `/api/root/users/${userId}/project-lead/revoke`,
     { successorUserId },
   );
+  return response.data.data;
+}
+
+/** Root takes LAB_HEAD away without naming another; the user stays an admin. */
+export async function rootVacateLabHead(userId: number): Promise<AdminUser> {
+  const response = await apiClient.post<Response<AdminUser>>(`/api/root/users/${userId}/lab-head/revoke`);
+  return response.data.data;
+}
+
+/** Root takes the Senior Manager role away without naming another. */
+export async function rootVacateProjectApprover(userId: number): Promise<AdminUser> {
+  const response = await apiClient.post<Response<AdminUser>>(`/api/root/users/${userId}/project-approver/revoke`);
   return response.data.data;
 }
 

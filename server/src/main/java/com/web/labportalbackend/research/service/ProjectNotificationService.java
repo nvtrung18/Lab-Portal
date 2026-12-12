@@ -17,8 +17,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -63,11 +65,21 @@ public class ProjectNotificationService {
                 approved ? "Đơn xin vào dự án đã được duyệt" : "Đơn xin vào dự án bị từ chối", message, true);
     }
 
-    /** The Senior Manager is asked to decide. Nobody holds the role: the step still succeeds. */
+    /**
+     * The Senior Manager and the Lab Head, who both may decide, are asked to. Nobody holds either role: the step
+     * still succeeds. The lead who submitted is never asked to decide their own project.
+     */
     public void projectSubmitted(ProjectEntity project) {
-        List<User> approvers = userRepository.findByRoleName(SystemRoleNames.PROJECT_APPROVER);
+        Map<Long, User> deciders = new LinkedHashMap<>();
+        for (String role : List.of(SystemRoleNames.PROJECT_APPROVER, SystemRoleNames.LAB_HEAD)) {
+            userRepository.findByRoleName(role).forEach(user -> deciders.putIfAbsent(user.getId(), user));
+        }
+        if (project.getManager() != null) {
+            deciders.remove(project.getManager().getId());
+        }
+        List<User> approvers = List.copyOf(deciders.values());
         if (approvers.isEmpty()) {
-            log.warn("Project {} submitted but no Senior Manager holds the role", project.getId());
+            log.warn("Project {} submitted but nobody else may approve it", project.getId());
             return;
         }
         String lead = project.getManager() == null ? "" : displayName(project.getManager()) + " ";

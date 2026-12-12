@@ -32,6 +32,15 @@ public interface ProjectGovernanceService {
      */
     UserResponse revokeProjectLead(Long userId, Long successorUserId);
 
+    /**
+     * Root removes PROJECT_LEAD without naming a successor: approved and submitted projects stay without a lead (the
+     * previous lead remains a member) until an admin assigns one; unapproved drafts are deleted.
+     */
+    UserResponse vacateProjectLead(Long userId);
+
     /** Called when Senior Manager changes: the projects the old holder created move to the new one. */
     void transferApproverProjects(User oldApprover, User newApprover);
+
+    /** Called when Senior Manager is removed without a successor: the projects the old holder created lose their lead. */
+    void releaseApproverProjects(User oldApprover);
 }

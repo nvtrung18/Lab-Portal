@@ -8,6 +8,7 @@ import { Link } from 'react-router-dom';
 import type { Response } from '../../../shared/types';
 import { queryKeys } from '../../../shared/api';
 import { Badge, Button, CameraStage, EmptyState, ErrorState, Modal, PageHeader, ResponsiveTable } from '../../../shared/components';
+import { usePortalBasePath } from '../../../shared/hooks';
 import { translateBackendMessage, useI18n } from '../../../shared/i18n';
 import { cameraErrorMessage } from '../../../shared/utils';
 import { Avatar, DetailTabs, SectionCard } from '../../research/components/DetailKit';
@@ -61,6 +62,7 @@ function getErrorMessage(error: unknown, fallback: string) {
 
 export function CheckInPage() {
   const { locale, t } = useI18n();
+  const portalBase = usePortalBasePath();
   const [activeTab, setActiveTab] = useState<CheckinTab>('FACE');
   const [token, setToken] = useState('');
   const [error, setError] = useState('');
@@ -309,7 +311,7 @@ export function CheckInPage() {
             <ManagerFaceCheckinPanel onCompleted={(result) => { if (result.bookingId !== null) setLastSuccess({ method: 'FACE', bookingId: result.bookingId, studentName: result.studentName }); void faceLogs.refetch(); }} />
           </SectionCard>
           <SectionCard
-            action={<div className="flex flex-wrap gap-2"><Button size="sm" type="button" variant="outline" onClick={() => void faceLogs.refetch()}>{t('common.retry')}</Button><Link className="app-button app-button-outline inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-[var(--lab-brand-radius)] border px-3 py-1 text-xs font-semibold" to="/app/operational-logs">{t('checkin.viewAllLogs')}</Link></div>}
+            action={<div className="flex flex-wrap gap-2"><Button size="sm" type="button" variant="outline" onClick={() => void faceLogs.refetch()}>{t('common.retry')}</Button><Link className="app-button app-button-outline inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-[var(--lab-brand-radius)] border px-3 py-1 text-xs font-semibold" to={`${portalBase}/operational-logs`}>{t('checkin.viewAllLogs')}</Link></div>}
             title={t('checkin.recentFaceLogs')}
           >
           {faceLogs.isLoading ? <div aria-busy="true" className="h-28 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800" /> : faceLogs.isError ? <ErrorState onRetry={() => void faceLogs.refetch()}>{t('checkin.logsLoadFailed')}</ErrorState> : faceAttempts.length === 0 ? <EmptyState>{t('checkin.logsEmpty')}</EmptyState> : (

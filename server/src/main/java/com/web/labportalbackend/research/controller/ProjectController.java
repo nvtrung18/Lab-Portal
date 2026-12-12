@@ -53,9 +53,9 @@ public class ProjectController {
 
     @PostMapping("/research-projects")
     @Operation(summary = "Create research project",
-            description = "Project Manager or Facility Manager creates a draft to submit for approval; "
-                    + "Senior Manager creates an already approved project")
-    @PreAuthorize("hasAnyRole('PROJECT_LEAD', 'PROJECT_APPROVER', 'FACILITY_MANAGER')")
+            description = "Project Manager, Facility Manager, Admin or Lab Head creates a draft to submit for approval "
+                    + "and leads it; Senior Manager creates an already approved project")
+    @PreAuthorize("hasAnyRole('PROJECT_LEAD', 'PROJECT_APPROVER', 'FACILITY_MANAGER', 'ADMIN', 'LAB_HEAD')")
     public ResponseEntity<Response<ProjectResponse>> createResearchProject(
             @Valid @RequestBody CreateResearchProjectRequest request
     ) {
@@ -94,15 +94,15 @@ public class ProjectController {
     }
 
     @PostMapping("/research-projects/{id}/approve")
-    @Operation(summary = "Approve a submitted project", description = "Senior Manager only")
-    @PreAuthorize("hasRole('PROJECT_APPROVER')")
+    @Operation(summary = "Approve a submitted project", description = "Senior Manager or Lab Head")
+    @PreAuthorize("hasAnyRole('PROJECT_APPROVER', 'LAB_HEAD')")
     public ResponseEntity<Response<ProjectResponse>> approve(@PathVariable Long id) {
         return ResponseEntity.ok(Response.ok("Research project approved", projectService.approve(id)));
     }
 
     @PostMapping("/research-projects/{id}/reject")
-    @Operation(summary = "Reject a submitted project", description = "Senior Manager only; a reason is required")
-    @PreAuthorize("hasRole('PROJECT_APPROVER')")
+    @Operation(summary = "Reject a submitted project", description = "Senior Manager or Lab Head; a reason is required")
+    @PreAuthorize("hasAnyRole('PROJECT_APPROVER', 'LAB_HEAD')")
     public ResponseEntity<Response<ProjectResponse>> reject(
             @PathVariable Long id,
             @Valid @RequestBody RejectProjectRequest request

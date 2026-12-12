@@ -62,13 +62,24 @@ public class RootController {
         return ResponseEntity.ok(Response.ok("Senior Manager assigned", systemRoleService.assignProjectApprover(request)));
     }
 
-    /** The successor may be left out when the user leads no approved or submitted project (the service checks). */
+    /** Removing the Senior Manager without naming the next one leaves the position empty. */
+    @PostMapping("/users/{userId}/project-approver/revoke")
+    public ResponseEntity<Response<UserResponse>> vacateProjectApprover(@PathVariable Long userId) {
+        return ResponseEntity.ok(Response.ok("Senior Manager removed", systemRoleService.vacateProjectApprover(userId)));
+    }
+
+    /**
+     * Root may always leave the successor out: the user's approved and submitted projects then wait without a lead
+     * until an admin assigns one.
+     */
     @PostMapping("/users/{userId}/project-lead/revoke")
     public ResponseEntity<Response<UserResponse>> revokeProjectLead(
             @PathVariable Long userId,
             @Valid @RequestBody RevokeProjectLeadRequest request) {
-        return ResponseEntity.ok(Response.ok("Project lead role revoked",
-                projectGovernanceService.revokeProjectLead(userId, request.getSuccessorUserId())));
+        UserResponse result = request.getSuccessorUserId() == null
+                ? projectGovernanceService.vacateProjectLead(userId)
+                : projectGovernanceService.revokeProjectLead(userId, request.getSuccessorUserId());
+        return ResponseEntity.ok(Response.ok("Project lead role revoked", result));
     }
 
     @DeleteMapping("/facility-managers/{userId}")
@@ -79,5 +90,11 @@ public class RootController {
     @PutMapping("/lab-head")
     public ResponseEntity<Response<UserResponse>> assignLabHead(@Valid @RequestBody AssignRoleHolderRequest request) {
         return ResponseEntity.ok(Response.ok("Lab Head assigned", systemRoleService.assignLabHead(request)));
+    }
+
+    /** Removing the Lab Head without naming the next one leaves the position empty; the user stays an admin. */
+    @PostMapping("/users/{userId}/lab-head/revoke")
+    public ResponseEntity<Response<UserResponse>> vacateLabHead(@PathVariable Long userId) {
+        return ResponseEntity.ok(Response.ok("Lab Head removed", systemRoleService.vacateLabHead(userId)));
     }
 }

@@ -17,6 +17,8 @@ import {
   rootAssignProjectApprover,
   rootRemoveFacilityManager,
   rootRevokeProjectLead,
+  rootVacateLabHead,
+  rootVacateProjectApprover,
 } from '../api/governance.api';
 import { ADMIN_USERS_QUERY_KEY } from './useAdminUsers';
 
@@ -56,7 +58,7 @@ export function useGrantAdmin() {
 
 export function useRevokeAdmin() {
   return useRoleMutation(
-    (variables: { userId: number; successorUserId: number; newLabHeadUserId?: number | null }) =>
+    (variables: { userId: number; successorUserId: number | null; newLabHeadUserId?: number | null }) =>
       revokeAdmin(variables.userId, variables.successorUserId, variables.newLabHeadUserId),
     'governance.adminRevoked',
   );
@@ -92,6 +94,14 @@ export function useRootRevokeProjectLead() {
       rootRevokeProjectLead(variables.userId, variables.successorUserId),
     'governance.projectLeadRevoked',
   );
+}
+
+export function useRootVacateLabHead() {
+  return useRoleMutation((userId: number) => rootVacateLabHead(userId), 'governance.labHeadRemoved');
+}
+
+export function useRootVacateProjectApprover() {
+  return useRoleMutation((userId: number) => rootVacateProjectApprover(userId), 'governance.projectApproverRemoved');
 }
 
 export function useRootRemoveFacilityManager() {

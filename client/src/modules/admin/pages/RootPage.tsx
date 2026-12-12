@@ -18,6 +18,8 @@ import {
   useRootRemoveFacilityManager,
   useRootRevokeProjectLead,
   useRootUsers,
+  useRootVacateLabHead,
+  useRootVacateProjectApprover,
 } from '../hooks';
 
 /** The roles Root can take away; the base STUDENT role is never removed. */
@@ -46,6 +48,8 @@ export function RootPage() {
   const assignApprover = useRootAssignProjectApprover();
   const revokeLead = useRootRevokeProjectLead();
   const removeFacility = useRootRemoveFacilityManager();
+  const vacateLabHead = useRootVacateLabHead();
+  const vacateApprover = useRootVacateProjectApprover();
   const [search, setSearch] = useState('');
   const [revoking, setRevoking] = useState<AdminUser | null>(null);
   const [removal, setRemoval] = useState<RoleRemoval | null>(null);
@@ -68,20 +72,25 @@ export function RootPage() {
     if (role === ADMIN) setRevoking(user);
     else setRemoval({ user, role });
   };
-  // The Lab Head and the Senior Manager are single holders, so removing one names the next; a Project Manager's
-  // successor is only needed while they lead a live project (the server checks), and a Facility Manager just leaves.
+  // Root may always leave the successor empty: the position stays vacant (Lab Head, Senior Manager) or the projects
+  // wait without a lead until an admin assigns one (Project Manager). A Facility Manager just leaves.
   const removalCandidates = successorCandidates.filter((user) => {
     if (removal?.role === LAB_HEAD) return hasRole(user, ADMIN) && user.id !== removal.user.id;
     return user.id !== removal?.user.id;
   });
-  const removalPending = assignLabHead.isPending || assignApprover.isPending || revokeLead.isPending;
+  const removalPending = assignLabHead.isPending || assignApprover.isPending || revokeLead.isPending
+    || vacateLabHead.isPending || vacateApprover.isPending;
   const closeRemoval = () => setRemoval(null);
   const confirmRemoval = (successorUserId: number | null) => {
     if (!removal) return;
     const options = { onSuccess: closeRemoval };
-    if (removal.role === LAB_HEAD && successorUserId != null) assignLabHead.mutate(successorUserId, options);
-    else if (removal.role === PROJECT_APPROVER && successorUserId != null) assignApprover.mutate(successorUserId, options);
-    else if (removal.role === PROJECT_LEAD) revokeLead.mutate({ userId: removal.user.id, successorUserId }, options);
+    if (removal.role === LAB_HEAD) {
+      if (successorUserId != null) assignLabHead.mutate(successorUserId, options);
+      else vacateLabHead.mutate(removal.user.id, options);
+    } else if (removal.role === PROJECT_APPROVER) {
+      if (successorUserId != null) assignApprover.mutate(successorUserId, options);
+      else vacateApprover.mutate(removal.user.id, options);
+    } else if (removal.role === PROJECT_LEAD) revokeLead.mutate({ userId: removal.user.id, successorUserId }, options);
   };
   const removalUserName = removal ? removal.user.fullName || removal.user.email : '';
 
@@ -206,7 +215,8 @@ export function RootPage() {
         title={t('root.removeRoleTitle', undefined, { role: removal ? t(roleLabelKey(removal.role)) : '' })}
         description={removalUserName}
         candidates={removalCandidates}
-        optional={removal?.role === PROJECT_LEAD}
+        optional
+        emptyHint={removal ? t(removal.role === PROJECT_LEAD ? 'root.emptyLeadHint' : 'root.emptyRoleHint') : undefined}
         pending={removalPending}
         onCancel={closeRemoval}
         onConfirm={confirmRemoval}
@@ -229,10 +239,13 @@ export function RootPage() {
         candidates={successorCandidates}
         extraLabel={revokingIsLabHead ? t('root.newLabHead') : undefined}
         extraCandidates={successorCandidates}
+        optional
+        extraOptional
+        emptyHint={t('root.emptyAdminHint')}
         pending={revokeAdmin.isPending}
         onCancel={() => setRevoking(null)}
         onConfirm={(successorUserId, newLabHeadUserId) => {
-          if (!revoking || successorUserId == null) return;
+          if (!revoking) return;
           revokeAdmin.mutate(
             { userId: revoking.id, successorUserId, newLabHeadUserId },
             { onSuccess: () => setRevoking(null) },

@@ -121,15 +121,49 @@ class SystemRoleServiceIntegrationTest {
     }
 
     @Test
-    void revokeAdmin_ofLabHeadWithoutNewLabHeadIsRejectedAndChangesNothing() {
+    void revokeAdmin_withoutSuccessorOnlyRemovesTheRole() {
+        systemRoleService.revokeAdmin(admin.getId(), new RevokeAdminRequest());
+
+        assertFalse(userRepository.findById(admin.getId()).orElseThrow().hasRole("ADMIN"));
+        assertFalse(userRepository.findById(member.getId()).orElseThrow().hasRole("ADMIN"));
+        assertFalse(userRepository.findById(otherMember.getId()).orElseThrow().hasRole("ADMIN"));
+    }
+
+    @Test
+    void revokeAdmin_ofLabHeadWithoutNewLabHeadLeavesThePositionEmpty() {
         RevokeAdminRequest request = new RevokeAdminRequest();
         request.setSuccessorUserId(admin.getId());
 
-        assertThrows(IllegalArgumentException.class, () -> systemRoleService.revokeAdmin(labHead.getId(), request));
+        systemRoleService.revokeAdmin(labHead.getId(), request);
 
-        User unchanged = userRepository.findById(labHead.getId()).orElseThrow();
-        assertTrue(unchanged.hasRole("ADMIN"));
-        assertTrue(unchanged.hasRole("LAB_HEAD"));
+        User oldHead = userRepository.findById(labHead.getId()).orElseThrow();
+        assertFalse(oldHead.hasRole("ADMIN"));
+        assertFalse(oldHead.hasRole("LAB_HEAD"));
+        assertTrue(userRepository.findByRoleName("LAB_HEAD").isEmpty());
+    }
+
+    @Test
+    void vacateLabHead_keepsAdminAndLeavesNoLabHead() {
+        systemRoleService.vacateLabHead(labHead.getId());
+
+        User oldHead = userRepository.findById(labHead.getId()).orElseThrow();
+        assertTrue(oldHead.hasRole("ADMIN"));
+        assertFalse(oldHead.hasRole("LAB_HEAD"));
+        assertTrue(userRepository.findByRoleName("LAB_HEAD").isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> systemRoleService.vacateLabHead(admin.getId()));
+    }
+
+    @Test
+    void vacateProjectApprover_leavesThePositionEmpty() {
+        AssignRoleHolderRequest request = new AssignRoleHolderRequest();
+        request.setUserId(member.getId());
+        systemRoleService.assignProjectApprover(request);
+
+        systemRoleService.vacateProjectApprover(member.getId());
+
+        assertFalse(userRepository.findById(member.getId()).orElseThrow().hasRole("PROJECT_APPROVER"));
+        assertTrue(userRepository.findByRoleName("PROJECT_APPROVER").isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> systemRoleService.vacateProjectApprover(member.getId()));
     }
 
     @Test

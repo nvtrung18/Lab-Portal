@@ -105,6 +105,20 @@ class ProjectNotificationServiceTest {
     }
 
     @Test
+    void submittedProjectAlsoGoesToTheLabHead_butNeverToTheLeadWhoSubmitted() {
+        User senior = user(4L, "senior@test.com");
+        User labHead = user(5L, "labhead@test.com");
+        when(userRepository.findByRoleName("PROJECT_APPROVER")).thenReturn(List.of(senior));
+        when(userRepository.findByRoleName("LAB_HEAD")).thenReturn(List.of(labHead, lead));
+
+        service.projectSubmitted(project);
+
+        verify(notificationEmitter).emitToActiveRecipients(eq(List.of(4L, 5L)), eq(NotificationEventType.PROJECT_SUBMITTED),
+                anyString(), anyString(), eq(NotificationTargetModule.PROJECT), eq(10L), any());
+        verify(emailSender).send(eq(List.of("senior@test.com", "labhead@test.com")), anyString(), anyString());
+    }
+
+    @Test
     void submittedProjectWithoutASeniorManagerStillSucceedsAndTellsNobody() {
         when(userRepository.findByRoleName("PROJECT_APPROVER")).thenReturn(List.of());
 

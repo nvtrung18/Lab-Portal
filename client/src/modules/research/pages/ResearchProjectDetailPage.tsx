@@ -10,7 +10,7 @@ import { useI18n } from '../../../shared/i18n';
 import { useCurrentUser } from '../../user/hooks';
 import { getPermissions } from '../../../shared/auth/permissions';
 import { DashboardPage, ProjectTaskBoard, ResearchGroupList } from '../components';
-import { groupDetailPath, useProjectsBasePath } from '../routes';
+import { groupDetailPath, isMyProjectsBase, useProjectsBasePath } from '../routes';
 import { useResearchProject, useResearchGroupsByProject } from '../hooks';
 import { formatDate, formatPriority, formatProjectStatus, getStatusClass } from '../utils';
 
@@ -67,7 +67,7 @@ export function ResearchProjectDetailPage() {
     { value: 'tasks', label: t('research.tab.taskBoard') },
     { value: 'groups', label: t('research.tab.projectGroups'), count: groups.length },
   ];
-  const backLabel = basePath === '/app/my-projects' ? t('nav.myLab') : t('common.backToList');
+  const backLabel = isMyProjectsBase(basePath) ? t('nav.myLab') : t('common.backToList');
   const priorityTone = project.priority === 'HIGH'
     ? 'text-rose-700 dark:text-rose-300'
     : project.priority === 'MEDIUM' ? 'text-amber-700 dark:text-amber-300' : '';

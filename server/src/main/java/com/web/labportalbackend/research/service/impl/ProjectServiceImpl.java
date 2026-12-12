@@ -4,8 +4,10 @@ import com.web.labportalbackend.admin.audit.enums.AuditAction;
 import com.web.labportalbackend.admin.audit.enums.AuditModule;
 import com.web.labportalbackend.admin.audit.service.AuditLogService;
 import com.web.labportalbackend.auth.entity.User;
+import com.web.labportalbackend.auth.repository.RoleRepository;
 import com.web.labportalbackend.auth.repository.UserRepository;
 import com.web.labportalbackend.auth.security.SystemAccessService;
+import com.web.labportalbackend.auth.security.SystemRoleNames;
 import com.web.labportalbackend.common.exception.ResourceNotFoundException;
 import com.web.labportalbackend.lab.entity.Laboratory;
 import com.web.labportalbackend.lab.service.LabContextService;
@@ -45,6 +47,7 @@ public class ProjectServiceImpl implements ProjectService {
     private final ProjectRepository projectRepository;
     private final GroupRepository groupRepository;
     private final UserRepository userRepository;
+    private final RoleRepository roleRepository;
     private final AuditLogService auditLogService;
     private final LabContextService labContextService;
     private final ProjectAccessService projectAccessService;
@@ -64,7 +67,8 @@ public class ProjectServiceImpl implements ProjectService {
             throw new IllegalArgumentException("A new project must start as DRAFT");
         }
 
-        boolean selfApproved = systemAccessService.isProjectApprover(currentUser);
+        // Whoever approves projects (Senior Manager, Lab Head) does not wait for an approval of their own project.
+        boolean selfApproved = systemAccessService.canApproveProjects(currentUser);
         Instant now = Instant.now();
         ProjectEntity project = ProjectEntity.builder()
                 .lab(labContextService.getAlelaNetwork())
@@ -88,9 +92,24 @@ public class ProjectServiceImpl implements ProjectService {
         }
 
         ProjectEntity saved = projectRepository.save(project);
+        grantLeadRoleToAdminCreator(currentUser);
         audit(currentUser, AuditAction.CREATE_RESEARCH_PROJECT, saved,
                 displayName(currentUser) + " đã tạo dự án " + saved.getTitle() + ".");
         return ProjectMapper.toResponse(saved);
+    }
+
+    /**
+     * An admin who creates a project leads it as a Project Manager, so they also take the PROJECT_LEAD role, the same
+     * way an admin named lead of a project does (task proposals and comments check that role).
+     */
+    private void grantLeadRoleToAdminCreator(User creator) {
+        if (!systemAccessService.isAdmin(creator) || creator.hasRole(SystemRoleNames.PROJECT_LEAD)
+                || systemAccessService.isProjectApprover(creator)) {
+            return;
+        }
+        creator.addRole(roleRepository.findByName(SystemRoleNames.PROJECT_LEAD)
+                .orElseThrow(() -> new IllegalStateException("Required role is missing: " + SystemRoleNames.PROJECT_LEAD)));
+        userRepository.save(creator);
     }
 
     @Override
@@ -112,7 +131,7 @@ public class ProjectServiceImpl implements ProjectService {
 
         boolean contentChanged = applyContent(project, request);
         if (contentChanged && project.getApprovalStatus() == ProjectApprovalStatus.APPROVED) {
-            if (systemAccessService.isProjectApprover(project.getManager())) {
+            if (systemAccessService.canApproveProjects(project.getManager())) {
                 markApproved(project, project.getManager(), Instant.now());
             } else {
                 project.setApprovalStatus(ProjectApprovalStatus.PENDING);
@@ -314,8 +333,8 @@ public class ProjectServiceImpl implements ProjectService {
     }
 
     private void assertApprover(User user) {
-        if (!systemAccessService.isProjectApprover(user)) {
-            throw new AccessDeniedException("Only Senior Manager can approve or reject projects");
+        if (!systemAccessService.canApproveProjects(user)) {
+            throw new AccessDeniedException("Only the Senior Manager or the Lab Head can approve or reject projects");
         }
     }
 

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { CalendarX2 } from 'lucide-react';
 
 import { ConfirmDialog, ErrorState } from '../../../shared/components';
+import { usePortalBasePath } from '../../../shared/hooks';
 import { useI18n } from '../../../shared/i18n';
 import type { BookingResponse } from '../api';
 import type { LabSlot } from '../types';
@@ -66,6 +67,7 @@ export function SlotList({
 }: SlotListProps) {
   const { locale, t } = useI18n();
   const navigate = useNavigate();
+  const portalBase = usePortalBasePath();
   const { data: slots = [], isError, isLoading, isFetching, refetch } = useLabSlots(labId, view);
   const visibleSlots = view === 'history' ? slots : slots.filter(isUsableSlot);
   const { data: myBookings = [] } = useMyBookings(mode === 'student');
@@ -135,7 +137,7 @@ export function SlotList({
                 isMutating={createBooking.isPending || cancelBooking.isPending}
                 onRegister={(selectedSlot) => createBooking.mutate(selectedSlot.id)}
                 onCancelBooking={(booking) => setBookingPendingCancel(booking.id)}
-                onViewDetail={(selectedSlot) => navigate(`/app/lab-slots/${selectedSlot.id}`)}
+                onViewDetail={(selectedSlot) => navigate(`${portalBase}/lab-slots/${selectedSlot.id}`)}
                 onCancelSlot={(selectedSlot) => onCancelSlot?.(selectedSlot.id)}
                 historical={view === 'history'}
               />
